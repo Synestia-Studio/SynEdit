@@ -31,6 +31,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     private final Map<UUID, Tool> tools = new HashMap<>();
     private final Set<UUID> busy = ConcurrentHashMap.newKeySet();
     private BuilderPatterns patterns;
+    private BiomeStudio biomes;
     private WorldEdit we;
     private File schematics;
     private record Tool(String kind, int radius, double chance, String pattern, String file) {}
@@ -47,13 +48,15 @@ public final class SynEdit extends JavaPlugin implements Listener {
         we = WorldEdit.getInstance();
         patterns = new BuilderPatterns(we);
         patterns.register();
+        biomes = new BiomeStudio(this);
+        Bukkit.getPluginManager().registerEvents(biomes, this);
         Bukkit.getPluginManager().registerEvents(this, this);
     }
     @Override public void onDisable() {
         if (patterns != null) patterns.unregister();
         tools.clear(); points.clear();
     }
-    private void msg(Player p, String s) { p.sendMessage("§8[§bSynEdit§8] §r" + s); }
+    void msg(Player p, String s) { p.sendMessage("§8[§bSynEdit§8] §r" + s); }
     private void guide(Player p) {
         msg(p, "§b/se gui §7• Guide | §b/se point §7• Mark targeted block | §b/se clear");
         msg(p, "§b/se roof <gable|hip|flat> <pitch> <pattern> §7• Selection");
@@ -62,7 +65,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
         msg(p, "§b/se extrude §7• Sweep first XY clipboard slice along points");
         msg(p, "§b/se scatter <schematic> <spacing> [seed] §7• Selection");
         msg(p, "§b/se tree <schematic> §7• Arm tree tool | §b/se detail <radius> <chance> <pattern>");
-        msg(p, "§b/se off §7• Disarm tool | §b/se patterns §7• Pattern examples");
+        msg(p, "§b/se off §7• Disarm tool | §b/se patterns §7• Pattern gallery");
+        msg(p, "§b/se biome §7• Biome studio | §b/se biome help §7• Biome commands");
     }
     private void patternGuide(Player p) {
         msg(p, "§7Use these in FAWE commands, for example //set #secheck[stone][andesite][4]");
@@ -99,8 +103,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
         if (!Double.isFinite(n) || n < low || n > high) throw new IllegalArgumentException("Number must be " + low + "–" + high);
         return n;
     }
-    private interface Job { void run(Operations op, ParserContext context) throws Exception; }
-    private void run(Player p, Job job) {
+    interface Job { void run(Operations op, ParserContext context) throws Exception; }
+    void run(Player p, Job job) {
         if (!p.hasPermission("synedit.edit")) { msg(p, "§cNo permission."); return; }
         UUID id = p.getUniqueId();
         if (!busy.add(id)) { msg(p, "§eAn edit is already running."); return; }
@@ -142,7 +146,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     private Pattern pattern(String s, ParserContext context) throws Exception {
         return we.getPatternFactory().parseFromInput(s, context);
     }
-    private Region selection(Player p) throws Exception {
+    Region selection(Player p) throws Exception {
         var actor = BukkitAdapter.adapt(p);
         return we.getSessionManager().get(actor).getSelection(BukkitAdapter.adapt(p.getWorld())).clone();
     }
@@ -151,6 +155,16 @@ public final class SynEdit extends JavaPlugin implements Listener {
         if (result.size() < 2) throw new IllegalArgumentException("Mark at least two points with /se point");
         return result;
     }
+    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!(sender instanceof Player) || !sender.hasPermission("synedit.use")) return List.of();
+        List<String> options = args.length == 1
+                ? List.of("gui","help","patterns","biome","point","clear","roof","path","road","bridge",
+                          "extrude","scatter","tree","detail","off","menu")
+                : args.length > 1 && args[0].equalsIgnoreCase("biome") && sender.hasPermission("synedit.edit")
+                    ? biomes.suggestions(args) : List.of();
+        String prefix = args.length == 0 ? "" : args[args.length-1].toLowerCase(Locale.ROOT);
+        return options.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+    }
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] a) {
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         try {
@@ -158,6 +172,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
             switch (a[0].toLowerCase(Locale.ROOT)) {
                 case "help" -> guide(p);
                 case "patterns" -> menu(p, "gallery", 0);
+                case "biome" -> biomes.command(p, a);
                 case "point" -> {
                     var block = p.getTargetBlockExact(128);
                     if (block == null) throw new IllegalArgumentException("Look at a block within 128 blocks");
@@ -257,6 +272,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 icon(inv, 24, Material.BOOK, "Command guide", "Show commands in chat.");
                 icon(inv, 25, Material.PAINTING, "Patterns", "Show FAWE pattern examples.");
                 icon(inv, 26, Material.SHEARS, "Extrude now", "Use the copied XY cross-section.");
+                icon(inv, 29, Material.GRASS_BLOCK, "Biome studio", "Create and paint biome profiles.");
             }
             case "gallery" -> {
                 for (int i = 0; i < Motifs.NAMES.size(); i++) {
@@ -313,7 +329,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 if (dest != null) { menu(p, dest, 0); return; }
                 String cmd = switch (slot) {
                     case 11, 26 -> "extrude"; case 22 -> "point"; case 23 -> "clear";
-                    case 24 -> "help"; case 25 -> "patterns"; default -> null;
+                    case 24 -> "help"; case 25 -> "patterns"; case 29 -> "biome"; default -> null;
                 };
                 if (cmd != null) { p.closeInventory(); Bukkit.dispatchCommand(p, "synedit " + cmd); }
                 return;

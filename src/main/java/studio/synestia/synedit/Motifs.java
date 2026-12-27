@@ -191,7 +191,7 @@ final class Motifs {
     }
     private static double smooth(double t) { return t*t*(3-2*t); }
     private static double mix(double a, double b, double t) { return a+(b-a)*t; }
-    private static double noise(double x, double y, double z, int seed) {
+    static double noise(double x, double y, double z, int seed) {
         int ix = (int)Math.floor(x), iy = (int)Math.floor(y), iz = (int)Math.floor(z);
         double fx = smooth(x-ix), fy = smooth(y-iy), fz = smooth(z-iz);
         double a = 0, b = 0;

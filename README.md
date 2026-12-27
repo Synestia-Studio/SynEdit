@@ -101,7 +101,38 @@ Natural patterns are material selectors. To preserve the shape of terrain, apply
 
 ## Initial release limitations
 
-The roof generator uses a rectangular bounding footprint and creates a single layer. It does not yet support overhangs, stair orientation or complex roof intersections. Routes use sampled Catmull–Rom curves. Terrain detection scans downward from 12 blocks above each route point and can encounter trees or other structures. Scatter does not check for overlapping schematics. Detail brushes can replace any exposed non-air block within their radius, so use care around containers and builds. Custom biome generation is planned for a later version.
+The roof generator uses a rectangular bounding footprint and creates a single layer. It does not yet support overhangs, stair orientation or complex roof intersections. Routes use sampled Catmull–Rom curves. Terrain detection scans downward from 12 blocks above each route point and can encounter trees or other structures. Scatter does not check for overlapping schematics. Detail brushes can replace any exposed non-air block within their radius, so use care around containers and builds. Biome profiles and painting are described below.
+
+## Biome Studio
+
+Open `/se biome` or use the grass block in the main menu. The studio creates saved biome profiles, edits six colors and climate, exports a datapack, and paints registered biomes into a FAWE selection. The mix menu selects two registered biomes and paints a seeded, noise-based distribution.
+
+### Create and install a biome
+
+1. Open `/se biome` and choose a forest, autumn or frost color preset. Alternatively run `/se biome new autumn_grove`.
+2. Edit the profile in the GUI or use `/se biome color autumn_grove grass #C78B39` and `/se biome climate autumn_grove 0.7 0.6`.
+3. Run `/se biome export`. The archive is written to `plugins/SynEdit/exports/synedit-biomes.zip`.
+4. Back up the world. Copy the ZIP into the world's `datapacks/` folder and restart the server. Check `/datapack list` and the server log for errors.
+5. Select an area with FAWE, then run `/se biome paint synedit:autumn_grove`. Use `//undo` if needed.
+
+Keep the datapack installed while worlds reference its biomes. Exporting again replaces the ZIP in the SynEdit exports directory only. To change an installed biome, replace the installed ZIP and restart after backing up. Minecraft registers biome definitions during startup.
+
+### Commands and generation
+
+| Command | Purpose |
+| --- | --- |
+| `/se biome new <id> [template]` | Create a profile, optionally from a local JSON template. |
+| `/se biome color <id> <field> <hex>` | Set grass, foliage, water, sky, fog or waterfog. |
+| `/se biome climate <id> <temperature> <downfall>` | Set temperature from -2 to 2 and downfall from 0 to 1. |
+| `/se biome export` | Export all profiles to the ZIP. |
+| `/se biome paint <key>` | Paint a registered biome within the selection. |
+| `/se biome mix <keyA> <keyB> <scale> [seed]` | Paint a noise-based distribution of two registered biomes. |
+
+Biome cells are 4×4×4 blocks. Painting a selection can affect the rest of a cell outside its boundary. FAWE records biome edits through the edit session when history is enabled.
+
+New profiles use an empty biome definition by default, with no configured vegetation, carvers or mob spawns. For richer world-generation settings, put a valid 26.1.2 biome JSON file in `plugins/SynEdit/biome-templates/<name>.json` and use `/se biome new <id> <name>`. SynEdit preserves template generation and spawn settings while replacing the profile colors and climate. The color presets describe palettes only. Painting changes biome IDs in existing chunks and does not reshape terrain or populate vegetation. Natural generation in new chunks also requires a world generator or dimension biome source configured to use the registered biome.
+
+The exported pack targets Minecraft 26.1.2. Test the datapack on a backup or test world before using it in production. In-game registration and custom-biome painting still need validation on the target server.
 
 ## Build
 
