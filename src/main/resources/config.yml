@@ -1,0 +1,4 @@
+# Maximum writes attempted per operation, including repeated positions.
+max-blocks: 500000
+# Maximum number of columns scanned in a selection.
+max-columns: 100000

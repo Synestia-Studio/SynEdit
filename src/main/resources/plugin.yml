@@ -1,0 +1,16 @@
+name: SynEdit
+version: '0.1.0'
+main: studio.synestia.synedit.SynEdit
+api-version: '26.1.2'
+depend: [FastAsyncWorldEdit]
+commands:
+  synedit:
+    aliases: [se]
+    description: Open the builder guide or run a builder tool
+    usage: /synedit
+    permission: synedit.use
+permissions:
+  synedit.use:
+    default: op
+  synedit.edit:
+    default: op
