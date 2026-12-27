@@ -157,7 +157,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
             if (a.length == 0 || a[0].equalsIgnoreCase("gui")) { menu(p, "home", 0); return true; }
             switch (a[0].toLowerCase(Locale.ROOT)) {
                 case "help" -> guide(p);
-                case "patterns" -> patternGuide(p);
+                case "patterns" -> menu(p, "gallery", 0);
                 case "point" -> {
                     var block = p.getTargetBlockExact(128);
                     if (block == null) throw new IllegalArgumentException("Look at a block within 128 blocks");
@@ -204,7 +204,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                     msg(p, "Detail brush armed. Right-click a block with a blaze rod.");
                 }
                 case "menu" -> {
-                    if (a.length != 2 || !List.of("roof","path","road","bridge","trees","scatter","detail").contains(a[1]))
+                    if (a.length != 2 || !List.of("roof","path","road","bridge","trees","scatter","detail","gallery").contains(a[1]))
                         throw new IllegalArgumentException("Unknown menu");
                     menu(p, a[1], 0);
                 }
@@ -257,6 +257,13 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 icon(inv, 24, Material.BOOK, "Command guide", "Show commands in chat.");
                 icon(inv, 25, Material.PAINTING, "Patterns", "Show FAWE pattern examples.");
                 icon(inv, 26, Material.SHEARS, "Extrude now", "Use the copied XY cross-section.");
+            }
+            case "gallery" -> {
+                for (int i = 0; i < Motifs.NAMES.size(); i++) {
+                    Material icon = i < 10 ? Material.BRICKS : i < 20 ? Material.MOSS_BLOCK : Material.PRISMARINE;
+                    icon(inv, i, icon, "#" + Motifs.NAMES.get(i), "Click for command syntax.");
+                }
+                icon(inv, 45, Material.BOOK, "Original patterns", "Show the original eight patterns.");
             }
             case "roof" -> {
                 icon(inv, 10, Material.OAK_STAIRS, "Gable", "Selected footprint, pitch 1.");
@@ -318,6 +325,18 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 if (slot < 45 && n < files.length) {
                     p.closeInventory();
                     Bukkit.dispatchCommand(p, "synedit " + (page.equals("trees") ? "tree " + files[n] : "scatter " + files[n] + " 8"));
+                }
+                return;
+            }
+            if (page.equals("gallery")) {
+                if (slot == 45) { p.closeInventory(); patternGuide(p); return; }
+                if (slot < Motifs.NAMES.size()) {
+                    String name = Motifs.NAMES.get(slot);
+                    p.closeInventory();
+                    String extra = List.of("seconcentric", "sespiral", "seradial").contains(name)
+                            ? "[0][0]" : name.equals("semosaic") ? "[0][diorite]" : "[0]";
+                    msg(p, "//set #" + name + "[stone][andesite][8]" + extra);
+                    msg(p, "§7Change the blocks, size and coordinates or seed to suit your build.");
                 }
                 return;
             }

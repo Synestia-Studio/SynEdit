@@ -16,5 +16,16 @@ public final class PatternMathCheck {
         check(PatternMath.first("sestripe", 0, 0, 4, 2), "stripe");
         check(PatternMath.first("sebrick", 1, 0, 0, 2), "mortar");
         check(PatternMath.first("sezigzag", 0, 0, 2, 2), "zigzag");
+        check(Motifs.NAMES.size() == 30, "motif count");
+        for (String name : Motifs.NAMES) {
+            boolean[] seen = new boolean[3];
+            for (int x = -24; x <= 24; x += 2) for (int z = -24; z <= 24; z += 2) {
+                int a = Motifs.sample(name, x, x/2, z, 6, 42, 0, 0, true);
+                check(a >= 0 && a < 3, name + " palette index");
+                check(a == Motifs.sample(name, x, x/2, z, 6, 42, 0, 0, true), name + " deterministic");
+                seen[a] = true;
+            }
+            check(seen[0] && seen[1], name + " must use both materials");
+        }
     }
 }
