@@ -118,6 +118,7 @@ final class NaturalPaths {
             profile=new PathProfile(line,profileProbe(crossings));
         }
         profile.pinBridges(crossings.spans());
+        if (options.steps() && workshop.has(WorkshopOptions.Feature.STAIRS)) profile.addLandings();
         var field=PathMath.rasterLine(line,half+4,op.maxColumns);
         var columns=new ArrayList<>(field.values());
         columns.sort(Comparator.comparingDouble(PathMath.Column::station).thenComparingInt(PathMath.Column::x)

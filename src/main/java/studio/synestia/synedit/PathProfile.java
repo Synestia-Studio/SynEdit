@@ -12,8 +12,18 @@ final class PathProfile {
     private final double[] station, height;
     private final List<PathMath.Point> line;
     private final double[] distances;
-    private record Plateau(double start,double end,int y) {}
+    private record Plateau(double start,double end,double y) {}
     private final List<Plateau> plateaus=new ArrayList<>();
+    private final List<Plateau> landings=new ArrayList<>();
+    void addLandings() {
+        for (double d=8;d<length()-4;d+=10) {
+            double before=height(d-4),after=height(d+4);
+            if (Math.abs(after-before)<1.5) continue;
+            boolean near=false;
+            for (var p:plateaus) if (d>=p.start-4 && d<=p.end+4) near=true;
+            if (!near) landings.add(new Plateau(d-1,d+1,(int)Math.round(height(d)*2)/2.0));
+        }
+    }
     PathProfile(List<PathMath.Point> line,PathRouter.Probe probe) {
         this.line=line;
         distances=new double[line.size()];
@@ -90,6 +100,10 @@ final class PathProfile {
                 double t=(d-station[i])/(station[i+1]-station[i]);
                 h=height[i]+t*(height[i+1]-height[i]);
             }
+        }
+        for (var p:landings) {
+            double distance=d<p.start?p.start-d:d>p.end?d-p.end:0;
+            h=Math.max(p.y-distance*0.5,Math.min(p.y+distance*0.5,h));
         }
         return bridgeHeight(d,h);
     }
