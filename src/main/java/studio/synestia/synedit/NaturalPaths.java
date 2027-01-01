@@ -227,6 +227,7 @@ final class NaturalPaths {
                 }
             }
         }
+        if (workshop.has(WorkshopOptions.Feature.DRAINAGE)) drainage(profile,half,surfaces);
         if (workshop.has(WorkshopOptions.Feature.RETAINING)) retainingWalls(surfaces);
         if (options.edges()) bridgeRails(line,surfaces,half);
         if (decorated && (options.decoration()>0 || options.lights())) verges(profile,half);
@@ -283,6 +284,25 @@ final class NaturalPaths {
         double patch=PathMath.noise(c.x(),c.z(),3.6,seed+31);
         if (options.edges() && border && patch<0.55) return style.trim();
         return patch>0.72?style.accent():style.base();
+    }
+
+    private void drainage(PathProfile profile,double half,Map<Long,Surface> surfaces) {
+        for (double d=2;d<profile.length()-2;d+=0.5) {
+            var p=profile.point(d); var dir=profile.tangent(d);
+            for (int side:new int[]{-1,1}) {
+                int x=(int)Math.round(p.x()+dir[1]*(half+1.25)*side);
+                int z=(int)Math.round(p.z()-dir[0]*(half+1.25)*side);
+                if (surfaces.containsKey(PathMath.key(x,z))) continue;
+                var g=terrain.at(x,z,p.y());
+                if (g.kind()!=PathRouter.Kind.LAND || g.y()-1<op.minY) continue;
+                String top=PathTerrain.id(op.edit.getBlock(x,g.y(),z));
+                if (!PathTerrain.land(top)) continue;
+                put(x,g.y()-1,z,"gravel");
+                put(x,g.y(),z,"air");
+                if ((int)Math.floor(d)%8==0 && Math.abs(d-Math.floor(d))<0.1)
+                    put(x,g.y(),z,"iron_trapdoor[half=bottom,open=false]");
+            }
+        }
     }
 
     private void retainingWalls(Map<Long,Surface> surfaces) {

@@ -222,3 +222,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Tree preservation](docs/workshop/tree-preservation.md)
 
 - [Decorative gardens](docs/workshop/decorative-gardens.md)
+
+- [Drainage](docs/workshop/drainage.md)
