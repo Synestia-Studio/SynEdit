@@ -80,6 +80,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
     private final Map<UUID,Integer> handles = new HashMap<>();
     private record Drag(int index,Preview previous) {}
     private final Map<UUID,Drag> drags = new HashMap<>();
+    private record LiveTarget(BlockVector3 point,long time) {}
+    private final Map<UUID,LiveTarget> liveTargets=new HashMap<>();
     private final Map<UUID, Preview> previews = new HashMap<>();
     private final Map<UUID, UUID> previewRequests = new HashMap<>();
     private record Preview(UUID world, String style, int width, long seed, boolean decorated,
@@ -108,7 +110,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
         if (patterns != null) patterns.unregister();
         for (var p : Bukkit.getOnlinePlayers()) clearPreview(p);
         previewRequests.clear();
-        tools.clear(); points.clear(); pathOptions.clear(); workshops.clear(); handles.clear(); drags.clear();
+        tools.clear(); points.clear(); pathOptions.clear(); workshops.clear(); liveTargets.clear(); handles.clear(); drags.clear();
     }
     void msg(Player p, String s) { p.sendMessage("§8[§bSynEdit§8] §r" + s); }
     private void guide(Player p) {
@@ -194,6 +196,18 @@ public final class SynEdit extends JavaPlugin implements Listener {
             if (list.isEmpty()) continue;
             Integer selected=handles.get(p.getUniqueId());
             var target=selected==null?null:p.getTargetBlockExact(64);
+            var drag=drags.get(p.getUniqueId());
+            if (workshop(p).has(WorkshopOptions.Feature.LIVE) && drag!=null && drag.previous()!=null && target!=null
+                    && drag.index()<list.size() && !busy.contains(p.getUniqueId())) {
+                var q=BlockVector3.at(target.getX(),target.getY(),target.getZ());
+                var last=liveTargets.get(p.getUniqueId()); long now=System.currentTimeMillis();
+                if (last==null || (!last.point().equals(q) && now-last.time()>=1000)) {
+                    var moved=new ArrayList<>(list); moved.set(drag.index(),q);
+                    liveTargets.put(p.getUniqueId(),new LiveTarget(q,now));
+                    var old=drag.previous();
+                    preview(p,moved,old.style(),old.width(),old.seed(),old.decorated(),true);
+                }
+            }
             var points=new ArrayList<PathMath.Point>();
             for (int i=0;i<list.size();i++) {
                 var v=list.get(i);
@@ -304,6 +318,9 @@ public final class SynEdit extends JavaPlugin implements Listener {
     }
 
     private void preview(Player p,List<BlockVector3> pts,String style,int width,long seed,boolean decorated) {
+        preview(p,pts,style,width,seed,decorated,false);
+    }
+    private void preview(Player p,List<BlockVector3> pts,String style,int width,long seed,boolean decorated,boolean quiet) {
         if (!p.hasPermission("synedit.edit")) throw new IllegalArgumentException("No permission");
         UUID id=p.getUniqueId();
         if (!busy.add(id)) { msg(p,"An edit is already running."); return; }
@@ -318,7 +335,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
         int columns=Math.max(1,getConfig().getInt("max-columns",100000));
         var settings=options(p);
         var workshop=workshop(p);
-        msg(p,"Preparing preview...");
+        if (!quiet) msg(p,"Preparing preview...");
         Bukkit.getScheduler().runTaskAsynchronously(this,() -> {
             Map<BlockVector3,BaseBlock> plan=null;
             Map<BlockVector3,BlockState> original=new HashMap<>();
@@ -342,15 +359,25 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 if (!request.equals(previewRequests.get(id))) return;
                 previewRequests.remove(id);
                 if (!p.isOnline() || !worldId.equals(p.getWorld().getUID())) return;
-                if (failure!=null) { msg(p,"Preview failed: "+failure); return; }
+                if (failure!=null) { if (!quiet) msg(p,"Preview failed: "+failure); return; }
                 routeNotices.forEach(n -> msg(p,n));
                 if (result.isEmpty()) { msg(p,"No suitable terrain found."); return; }
                 var preview=new Preview(worldId,style,width,seed,decorated,result,original);
                 previews.put(id,preview);
                 result.forEach((v,b) -> p.sendBlockChange(location(p,v),BukkitAdapter.adapt(b.toImmutableState())));
-                msg(p,"Preview shown to you only. Use /se review, /se build or /se cancel.");
+                if (!quiet) msg(p,"Preview shown to you only. Use /se review, /se build or /se cancel.");
             });
         });
+    }
+
+    private void resumePreview(Player p,List<BlockVector3> points,Preview old,int attempt) {
+        if (!p.isOnline() || !p.getWorld().getUID().equals(old.world())) return;
+        if (busy.contains(p.getUniqueId())) {
+            if (attempt<20) Bukkit.getScheduler().runTaskLater(this,()->resumePreview(p,points,old,attempt+1),5L);
+            else msg(p,"Preview is busy. Run /se preview again.");
+            return;
+        }
+        preview(p,points,old.style(),old.width(),old.seed(),old.decorated());
     }
 
     private void buildPreview(Player p) {
@@ -368,7 +395,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void quit(PlayerQuitEvent e) {
-        var p=e.getPlayer(); clearPreview(p); handles.remove(p.getUniqueId()); drags.remove(p.getUniqueId()); pathOptions.remove(p.getUniqueId()); workshops.remove(p.getUniqueId());
+        var p=e.getPlayer(); clearPreview(p); handles.remove(p.getUniqueId()); drags.remove(p.getUniqueId()); pathOptions.remove(p.getUniqueId()); workshops.remove(p.getUniqueId()); liveTargets.remove(p.getUniqueId());
         points.remove(p.getUniqueId()); pointWorlds.remove(p.getUniqueId());
     }
     @EventHandler public void changedWorld(PlayerChangedWorldEvent e) {
@@ -376,6 +403,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     }
     @EventHandler public void stopDragging(PlayerStopUsingItemEvent e) {
         var p=e.getPlayer(); var drag=drags.remove(p.getUniqueId());
+        liveTargets.remove(p.getUniqueId());
         if (drag==null) return;
         handles.remove(p.getUniqueId());
         var target=p.getTargetBlockExact(64); var list=marks(p);
@@ -384,7 +412,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
         clearPreview(p); msg(p,"Curve point moved.");
         if (workshop(p).has(WorkshopOptions.Feature.LIVE) && drag.previous!=null && list.size()>=2) {
             var old=drag.previous;
-            preview(p,List.copyOf(list),old.style,old.width,old.seed,old.decorated);
+            resumePreview(p,List.copyOf(list),old,0);
         }
     }
     private List<BlockVector3> path(Player p) {

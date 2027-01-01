@@ -20,7 +20,7 @@ record WorkshopOptions(Set<Feature> enabled,String bridgeStyle,String preset,Str
         DIAGNOSTICS("Terrain diagnostics","COMPASS"),
         PRESETS("Dimension presets","ENDER_EYE"),
         REPAIR("Path repair","ANVIL");
-        static final int RELEASED=11;
+        static final int RELEASED=12;
         boolean available() { return ordinal()<RELEASED; }
         final String label,icon;
         Feature(String label,String icon) { this.label=label; this.icon=icon; }
