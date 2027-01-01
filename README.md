@@ -236,3 +236,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Terrain diagnostics](docs/workshop/terrain-diagnostics.md)
 
 - [Dimension presets](docs/workshop/dimension-presets.md)
+
+- [Path repair](docs/workshop/path-repair.md)
