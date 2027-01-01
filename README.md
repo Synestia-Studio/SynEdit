@@ -204,3 +204,9 @@ The exported pack targets Minecraft 26.1.2. Test the datapack on a backup or tes
 ```
 
 The JAR is written to `build/libs/`. Build dependencies are compile-only and are provided by Paper and FAWE at runtime. The project has been compiled against the versions above. In-game behavior still needs validation on a test server.
+
+## Path workshop
+
+Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/workshop).
+
+- [Mountain switchbacks](docs/workshop/mountain-switchbacks.md)

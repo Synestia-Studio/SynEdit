@@ -51,6 +51,7 @@ final class NaturalPaths {
     private final long seed;
     private final PathOptions options;
     private final PathTerrain terrain;
+    private final WorkshopOptions workshop;
     private final Map<String,BaseBlock> palette=new HashMap<>();
     private final Map<BlockVector3,BaseBlock> changes=new LinkedHashMap<>();
     private Style style;
@@ -61,7 +62,10 @@ final class NaturalPaths {
     }
     NaturalPaths(Operations op,long seed) { this(op,seed,PathOptions.defaults()); }
     NaturalPaths(Operations op,long seed,PathOptions options) {
-        this.op=op; this.seed=seed; this.options=options; terrain=new PathTerrain(op);
+        this(op,seed,options,WorkshopOptions.defaults());
+    }
+    NaturalPaths(Operations op,long seed,PathOptions options,WorkshopOptions workshop) {
+        this.op=op; this.seed=seed; this.options=options; this.workshop=workshop; terrain=new PathTerrain(op);
     }
     private BaseBlock block(String name) {
         return palette.computeIfAbsent(name,k -> {
@@ -90,6 +94,11 @@ final class NaturalPaths {
         style=STYLES.get(name);
         if (style==null) throw new IllegalArgumentException("Unknown path style: "+name);
         var points=marks.stream().map(p -> new PathMath.Point(p.x(),p.y(),p.z())).toList();
+        if (workshop.has(WorkshopOptions.Feature.SWITCHBACKS) && options.route()) {
+            var expanded=MountainRoutes.expand(points,terrain);
+            if (expanded.size()>points.size()) notices.add("Added mountain switchbacks to reduce grading.");
+            points=expanded;
+        }
         var router=new PathRouter(terrain,options,width);
         var route=router.route(points);
         notices.addAll(router.notices());

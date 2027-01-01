@@ -46,6 +46,37 @@ public final class SynEdit extends JavaPlugin implements Listener {
     private File schematics;
     private NamespacedKey pathWandKey;
     private final Map<UUID,PathOptions> pathOptions = new HashMap<>();
+    private final Map<UUID,WorkshopOptions> workshops = new HashMap<>();
+    private WorkshopOptions workshop(Player p) {
+        return workshops.getOrDefault(p.getUniqueId(),WorkshopOptions.defaults());
+    }
+    private void workshopCommand(Player p,String[] a) {
+        if (a.length==1) { menu(p,"workshop",0); return; }
+        if (!p.hasPermission("synedit.edit")) throw new IllegalArgumentException("No permission");
+        if (a.length==3 && a[1].equalsIgnoreCase("toggle")) {
+            var f=WorkshopOptions.Feature.valueOf(a[2].toUpperCase(Locale.ROOT));
+            workshops.put(p.getUniqueId(),workshop(p).toggle(f));
+            refreshWorkshop(p); msg(p,f.label+" updated."); return;
+        }
+        if (a.length==4 && a[1].equalsIgnoreCase("set")) {
+            String key=a[2].toLowerCase(Locale.ROOT), value=a[3];
+            switch (key) {
+                case "bridge" -> { if (!List.of("auto","wood","stone","nether","end").contains(value)) throw new IllegalArgumentException("Unknown bridge style"); }
+                case "preset" -> { if (!List.of("overworld","nether","end","desert").contains(value)) throw new IllegalArgumentException("Unknown preset"); }
+                case "width" -> number(value,2,32);
+                case "module" -> { if (!value.matches("[a-zA-Z0-9_-]+")) throw new IllegalArgumentException("Use a schematic name"); }
+                case "pattern" -> { if (value.length()>256) throw new IllegalArgumentException("Pattern too long"); }
+                default -> throw new IllegalArgumentException("Unknown workshop setting");
+            }
+            workshops.put(p.getUniqueId(),workshop(p).setting(key,value));
+            refreshWorkshop(p); msg(p,key+" updated."); return;
+        }
+        throw new IllegalArgumentException("/se workshop [toggle <feature>|set <bridge|preset|module|width|pattern> <value>]");
+    }
+    private void refreshWorkshop(Player p) {
+        var old=previews.get(p.getUniqueId());
+        if (old!=null) preview(p,path(p),old.style,old.width,old.seed,old.decorated);
+    }
     private final Map<UUID,Integer> handles = new HashMap<>();
     private record Drag(int index,Preview previous) {}
     private final Map<UUID,Drag> drags = new HashMap<>();
@@ -77,7 +108,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
         if (patterns != null) patterns.unregister();
         for (var p : Bukkit.getOnlinePlayers()) clearPreview(p);
         previewRequests.clear();
-        tools.clear(); points.clear(); pathOptions.clear(); handles.clear(); drags.clear();
+        tools.clear(); points.clear(); pathOptions.clear(); workshops.clear(); handles.clear(); drags.clear();
     }
     void msg(Player p, String s) { p.sendMessage("§8[§bSynEdit§8] §r" + s); }
     private void guide(Player p) {
@@ -285,6 +316,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 getConfig().getInt("max-preview-blocks",12000)));
         int columns=Math.max(1,getConfig().getInt("max-columns",100000));
         var settings=options(p);
+        var workshop=workshop(p);
         msg(p,"Preparing preview...");
         Bukkit.getScheduler().runTaskAsynchronously(this,() -> {
             Map<BlockVector3,BaseBlock> plan=null;
@@ -293,7 +325,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
             List<String> notices=List.of();
             try (var edit=we.newEditSessionBuilder().world(world).actor(actor).build()) {
                 var op=new Operations(edit,min,max,limit,columns);
-                var designer=new NaturalPaths(op,seed,settings);
+                var designer=new NaturalPaths(op,seed,settings,workshop);
                 plan=designer.plan(pts,width,style,decorated,null);
                 notices=designer.notices();
                 for (var v:plan.keySet()) original.put(v,edit.getBlock(v));
@@ -331,7 +363,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void quit(PlayerQuitEvent e) {
-        var p=e.getPlayer(); clearPreview(p); handles.remove(p.getUniqueId()); drags.remove(p.getUniqueId()); pathOptions.remove(p.getUniqueId());
+        var p=e.getPlayer(); clearPreview(p); handles.remove(p.getUniqueId()); drags.remove(p.getUniqueId()); pathOptions.remove(p.getUniqueId()); workshops.remove(p.getUniqueId());
         points.remove(p.getUniqueId()); pointWorlds.remove(p.getUniqueId());
     }
     @EventHandler public void changedWorld(PlayerChangedWorldEvent e) {
@@ -345,7 +377,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
         if (target==null || drag.index>=list.size()) return;
         list.set(drag.index,BlockVector3.at(target.getX(),target.getY(),target.getZ()));
         clearPreview(p); msg(p,"Curve point moved.");
-        if (drag.previous!=null && list.size()>=2) {
+        if (workshop(p).has(WorkshopOptions.Feature.LIVE) && drag.previous!=null && list.size()>=2) {
             var old=drag.previous;
             preview(p,List.copyOf(list),old.style,old.width,old.seed,old.decorated);
         }
@@ -358,7 +390,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player) || !sender.hasPermission("synedit.use")) return List.of();
         List<String> options = args.length == 1
-                ? List.of("gui","help","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
+                ? List.of("gui","help","workshop","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
                           "extrude","scatter","tree","detail","off","menu")
                 : args.length == 2 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? new ArrayList<>(NaturalPaths.STYLES.keySet())
                 : args.length == 5 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? List.of("decorated","plain")
@@ -375,6 +407,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 case "help" -> guide(p);
                 case "wand" -> giveWand(p);
                 case "settings" -> menu(p,"settings",0);
+                case "workshop" -> workshopCommand(p,a);
                 case "option" -> {
                     if (a.length!=3) throw new IllegalArgumentException("/se option <curve|route|bridges|trees|edges|lights|decoration|steps|stagger> <value>");
                     option(p,a[1],a[2].toLowerCase(Locale.ROOT));
@@ -425,8 +458,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
                     if (a[0].equalsIgnoreCase("preview")) preview(p,pts,style,width,seed,mode.equals("decorated"));
                     else {
                         clearPreview(p);
-                        var settings=options(p);
-                        run(p, (op,c) -> new NaturalPaths(op,seed,settings).generate(pts,width,style,mode.equals("decorated"),null));
+                        var settings=options(p); var workshop=workshop(p);
+                        run(p, (op,c) -> new NaturalPaths(op,seed,settings,workshop).generate(pts,width,style,mode.equals("decorated"),null));
                     }
                 }
                 case "build" -> buildPreview(p);
@@ -443,9 +476,9 @@ public final class SynEdit extends JavaPlugin implements Listener {
                     var pts = path(p); int width = number(a[1], 1, 32); String mat = a[2];
                     String rail=mode.equals("bridge")?ManualBridge.validateRail(a.length==4?a[3]:"oak_fence"):null;
                     clearPreview(p);
-                    var settings=options(p);
+                    var settings=options(p); var workshop=workshop(p);
                     run(p, (op,c) -> {
-                        if (mode.equals("path")) new NaturalPaths(op,0,settings).generate(pts,width,"natural",true,pattern(mat,c));
+                        if (mode.equals("path")) new NaturalPaths(op,0,settings,workshop).generate(pts,width,"natural",true,pattern(mat,c));
                         else if (mode.equals("bridge")) ManualBridge.build(op,pts,width,pattern(mat,c),rail);
                         else op.road(pts, width, pattern(mat,c), mode);
                     });
@@ -574,6 +607,22 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 icon(inv, 30, Material.SPYGLASS, "Review path", "Adjust, build or cancel your preview.");
                 icon(inv, 31, Material.STICK, "Path wand", "Right-click ground to mark the route.");
                 icon(inv, 32, Material.COMPARATOR, "Path settings", "Curve, terrain and decoration controls.");
+                icon(inv, 34, Material.CRAFTING_TABLE, "Path workshop", "Advanced path features and presets.");
+            }
+            case "workshop" -> {
+                var f=WorkshopOptions.Feature.values(); var o=workshop(p);
+                for (int i=0;i<f.length;i++) {
+                    if (!f[i].available()) continue;
+                    int slot=10+(i/7)*9+i%7;
+                    icon(inv,slot,Material.valueOf(f[i].icon),f[i].label,o.has(f[i])?"Enabled":"Disabled",
+                            "/se workshop toggle "+f[i].name().toLowerCase(Locale.ROOT));
+                }
+                if (WorkshopOptions.Feature.BRIDGES.available()) icon(inv,37,Material.OAK_LOG,"Bridge style: "+o.bridgeStyle(),"Click to cycle.");
+                if (WorkshopOptions.Feature.PRESETS.available()) icon(inv,38,Material.ENDER_EYE,"Preset: "+o.preset(),"Click to cycle.");
+                if (WorkshopOptions.Feature.WIDTH.available()) icon(inv,39,Material.STICK,"End width: "+o.endWidth(),"Click to cycle 3, 5, 7, 9.");
+                if (WorkshopOptions.Feature.MODULES.available()) icon(inv,40,Material.STRUCTURE_BLOCK,"Module: "+(o.module().isEmpty()?"none":o.module()),"Set with /se workshop set module <name>.");
+                if (WorkshopOptions.Feature.PATTERNS.available()) icon(inv,41,Material.PAINTING,"Pattern: "+o.pattern(),"Set with /se workshop set pattern <block>.");
+                icon(inv,45,Material.BOOK,"Workshop guide","Use /se workshop for feature controls.");
             }
             case "gallery" -> {
                 for (int i = 0; i < Motifs.NAMES.size(); i++) {
@@ -664,7 +713,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 String cmd = switch (slot) {
                     case 11, 26 -> "extrude"; case 22 -> "point"; case 23 -> "clear";
                     case 24 -> "help"; case 25 -> "patterns"; case 29 -> "biome";
-                    case 30 -> "review"; case 31 -> "wand"; case 32 -> "settings"; default -> null;
+                    case 30 -> "review"; case 31 -> "wand"; case 32 -> "settings"; case 34 -> "workshop"; default -> null;
                 };
                 if (cmd != null) { p.closeInventory(); Bukkit.dispatchCommand(p, "synedit " + cmd); }
                 return;
@@ -706,6 +755,26 @@ public final class SynEdit extends JavaPlugin implements Listener {
                     Bukkit.dispatchCommand(p,"synedit preview "+styles.get(slot)+args);
                 } else if (slot==45) menu(p,"settings",0);
                 return;
+            }
+            if (page.equals("workshop")) {
+                if (!p.hasPermission("synedit.edit")) { msg(p,"No permission"); return; }
+                int row=slot/9-1, col=slot%9-1, index2=row*7+col;
+                if (row>=0 && row<=2 && col>=0 && col<7 && index2<WorkshopOptions.Feature.values().length) {
+                    var feature=WorkshopOptions.Feature.values()[index2];
+                    if (!feature.available()) return;
+                    workshops.put(p.getUniqueId(),workshop(p).toggle(feature));
+                } else if (slot==37) {
+                    var values=List.of("auto","wood","stone","nether","end");
+                    var o=workshop(p); workshops.put(p.getUniqueId(),o.setting("bridge",values.get((values.indexOf(o.bridgeStyle())+1)%values.size())));
+                } else if (slot==38) {
+                    var values=List.of("overworld","nether","end","desert");
+                    var o=workshop(p); workshops.put(p.getUniqueId(),o.setting("preset",values.get((values.indexOf(o.preset())+1)%values.size())));
+                } else if (slot==39) {
+                    var o=workshop(p); int next=o.endWidth()>=9?3:o.endWidth()+2;
+                    workshops.put(p.getUniqueId(),o.setting("width",Integer.toString(next)));
+                } else if (slot==45) { p.closeInventory(); msg(p,"Use /se workshop set <bridge|preset|module|width|pattern> <value>."); return; }
+                else return;
+                refreshWorkshop(p); menu(p,"workshop",0); return;
             }
             if (page.equals("settings")) {
                 var o=options(p);

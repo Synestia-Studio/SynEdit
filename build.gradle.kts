@@ -1,7 +1,7 @@
 plugins { java }
 
 group = "studio.synestia.synedit"
-version = "0.6.6"
+version = "0.7.0"
 
 repositories {
     mavenCentral()
@@ -58,3 +58,10 @@ val verifyPathCrossings = tasks.register<JavaExec>("verifyPathCrossings") {
     mainClass.set("studio.synestia.synedit.PathCrossingsCheck")
 }
 tasks.check { dependsOn(verifyPathCrossings) }
+
+val verifyMountain = tasks.register<JavaExec>("verifyMountain") {
+    dependsOn(tasks.named(checks.classesTaskName))
+    classpath = checks.runtimeClasspath
+    mainClass.set("studio.synestia.synedit.MountainCheck")
+}
+tasks.check { dependsOn(verifyMountain) }
