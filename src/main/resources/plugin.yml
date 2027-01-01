@@ -1,5 +1,5 @@
 name: SynEdit
-version: '0.9.0'
+version: '0.10.0'
 main: studio.synestia.synedit.SynEdit
 api-version: '26.1.2'
 depend: [FastAsyncWorldEdit]

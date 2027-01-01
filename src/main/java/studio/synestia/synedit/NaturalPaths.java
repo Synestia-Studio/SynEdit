@@ -225,6 +225,7 @@ final class NaturalPaths {
                 }
             }
         }
+        if (workshop.has(WorkshopOptions.Feature.RETAINING)) retainingWalls(surfaces);
         if (options.edges()) bridgeRails(line,surfaces,half);
         if (decorated && (options.decoration()>0 || options.lights())) verges(profile,half);
         return new LinkedHashMap<>(changes);
@@ -278,6 +279,27 @@ final class NaturalPaths {
         double patch=PathMath.noise(c.x(),c.z(),3.6,seed+31);
         if (options.edges() && border && patch<0.55) return style.trim();
         return patch>0.72?style.accent():style.base();
+    }
+
+    private void retainingWalls(Map<Long,Surface> surfaces) {
+        Set<PathRails.Pos> wall=new HashSet<>();
+        int[][] dirs={{1,0},{-1,0},{0,1},{0,-1}};
+        for (var surface:surfaces.values()) {
+            if (surface.bridge()) continue;
+            var c=surface.column();
+            int y=Math.floorDiv(surface.level(),2);
+            for (var d:dirs) {
+                int x=c.x()+d[0],z=c.z()+d[1];
+                if (surfaces.containsKey(PathMath.key(x,z))) continue;
+                var ground=terrain.at(x,z,c.y());
+                if (ground.kind()!=PathRouter.Kind.LAND || y-ground.y()<2 || y-ground.y()>4) continue;
+                for (int h=ground.y()+1;h<y;h++)
+                    if (free(x,h,z)) wall.add(new PathRails.Pos(x,h,z));
+            }
+        }
+        String material=style.base().contains("sandstone")?"sandstone_wall":
+                style.base().contains("nether")?"polished_blackstone_brick_wall":"stone_brick_wall";
+        for (var p:wall) put(p.x(),p.y(),p.z(),PathRails.state(material,p,wall));
     }
 
     private void bridgeRails(List<PathMath.Point> line,Map<Long,Surface> surfaces,double half) {

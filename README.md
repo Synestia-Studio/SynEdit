@@ -214,3 +214,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Path junctions](docs/workshop/path-junctions.md)
 
 - [Bridge styles](docs/workshop/bridge-styles.md)
+
+- [Retaining walls](docs/workshop/retaining-walls.md)
