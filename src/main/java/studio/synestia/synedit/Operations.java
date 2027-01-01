@@ -14,6 +14,7 @@ import java.util.Random;
 
 final class Operations {
     final EditSession edit;
+    File assets;
     final int minY, maxY, maxBlocks, maxColumns;
     int writes;
     Operations(EditSession edit, int minY, int maxY, int maxBlocks, int maxColumns) {

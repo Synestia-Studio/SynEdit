@@ -228,3 +228,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Variable width](docs/workshop/variable-width.md)
 
 - [Custom patterns](docs/workshop/custom-patterns.md)
+
+- [Schematic modules](docs/workshop/schematic-modules.md)

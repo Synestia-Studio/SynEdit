@@ -261,6 +261,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 var context = new ParserContext();
                 context.setActor(actor); context.setWorld(world); context.setExtent(edit);
                 op = new Operations(edit, min, max, limit, columns);
+                op.assets=schematics;
                 job.run(op, context);
             } catch (Exception e) {
                 error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -325,6 +326,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
             List<String> notices=List.of();
             try (var edit=we.newEditSessionBuilder().world(world).actor(actor).build()) {
                 var op=new Operations(edit,min,max,limit,columns);
+                op.assets=schematics;
                 var designer=new NaturalPaths(op,seed,settings,workshop);
                 var ctx=new ParserContext(); ctx.setActor(actor); ctx.setWorld(world); ctx.setExtent(edit);
                 Pattern paving=workshop.has(WorkshopOptions.Feature.PATTERNS) && !workshop.pattern().equals("none")
@@ -622,6 +624,12 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 icon(inv, 32, Material.COMPARATOR, "Path settings", "Curve, terrain and decoration controls.");
                 icon(inv, 34, Material.CRAFTING_TABLE, "Path workshop", "Advanced path features and presets.");
             }
+            case "modules" -> {
+                var files=Arrays.stream(files()).filter(n->n.endsWith(".schem")).toList();
+                for (int i=0;i<Math.min(45,files.size());i++)
+                    icon(inv,i,Material.STRUCTURE_BLOCK,files.get(i),"Select this module.");
+                icon(inv,45,Material.BOOK,"Module guide","Place .schem files in plugins/SynEdit/schematics.");
+            }
             case "workshop" -> {
                 var f=WorkshopOptions.Feature.values(); var o=workshop(p);
                 for (int i=0;i<f.length;i++) {
@@ -769,6 +777,17 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 } else if (slot==45) menu(p,"settings",0);
                 return;
             }
+            if (page.equals("modules")) {
+                if (!p.hasPermission("synedit.edit")) return;
+                var files=Arrays.stream(files()).filter(n->n.endsWith(".schem")).toList();
+                if (slot==45) { p.closeInventory(); msg(p,"Export a .schem with its origin at the ground anchor."); return; }
+                if (slot<files.size() && slot<45) {
+                    var o=workshop(p).setting("module",files.get(slot).replaceFirst("\\.schem$",""));
+                    if (!o.has(WorkshopOptions.Feature.MODULES)) o=o.toggle(WorkshopOptions.Feature.MODULES);
+                    workshops.put(p.getUniqueId(),o); refreshWorkshop(p); menu(p,"workshop",0);
+                }
+                return;
+            }
             if (page.equals("workshop")) {
                 if (!p.hasPermission("synedit.edit")) { msg(p,"No permission"); return; }
                 int row=slot/9-1, col=slot%9-1, index2=row*7+col;
@@ -785,6 +804,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 } else if (slot==39) {
                     var o=workshop(p); int next=o.endWidth()>=9?3:o.endWidth()+2;
                     workshops.put(p.getUniqueId(),o.setting("width",Integer.toString(next)));
+                } else if (slot==40 && WorkshopOptions.Feature.MODULES.available()) {
+                    menu(p,"modules",0); return;
                 } else if (slot==45) { p.closeInventory(); msg(p,"Use /se workshop set <bridge|preset|module|width|pattern> <value>."); return; }
                 else return;
                 refreshWorkshop(p); menu(p,"workshop",0); return;

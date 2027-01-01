@@ -236,7 +236,26 @@ final class NaturalPaths {
         if (decorated && (options.decoration()>0 || options.lights())) verges(profile,half);
         if (decorated && options.decoration()>0 && workshop.has(WorkshopOptions.Feature.GARDENS))
             gardenClusters(profile,half);
+        if (decorated && workshop.has(WorkshopOptions.Feature.MODULES) && !workshop.module().isEmpty())
+            modules(profile);
         return new LinkedHashMap<>(changes);
+    }
+
+    private void modules(PathProfile profile) {
+        var clip=PathModules.load(op,workshop.module());
+        for (double d=4;d<profile.length()-2;d+=12) {
+            var p=profile.point(d); var dir=profile.tangent(d);
+            int side=PathMath.hash((int)d,0,seed)>0.5?1:-1;
+            double offset=halfAt(d,profile.length())+3;
+            int x=(int)Math.round(p.x()+dir[1]*offset*side);
+            int z=(int)Math.round(p.z()-dir[0]*offset*side);
+            var ground=terrain.at(x,z,p.y());
+            if (ground.kind()!=PathRouter.Kind.LAND) continue;
+            var blocks=PathModules.plan(clip,BlockVector3.at(x,ground.y()+1,z),dir[0],dir[1]);
+            boolean clear=true;
+            for (var v:blocks.keySet()) if (!free(v.x(),v.y(),v.z())) { clear=false; break; }
+            if (clear) blocks.forEach(this::put);
+        }
     }
 
     private double halfAt(double d,double length) {
