@@ -220,3 +220,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Smart stairs](docs/workshop/smart-stairs.md)
 
 - [Tree preservation](docs/workshop/tree-preservation.md)
+
+- [Decorative gardens](docs/workshop/decorative-gardens.md)

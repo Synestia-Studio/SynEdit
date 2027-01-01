@@ -230,6 +230,8 @@ final class NaturalPaths {
         if (workshop.has(WorkshopOptions.Feature.RETAINING)) retainingWalls(surfaces);
         if (options.edges()) bridgeRails(line,surfaces,half);
         if (decorated && (options.decoration()>0 || options.lights())) verges(profile,half);
+        if (decorated && options.decoration()>0 && workshop.has(WorkshopOptions.Feature.GARDENS))
+            gardenClusters(profile,half);
         return new LinkedHashMap<>(changes);
     }
 
@@ -367,6 +369,23 @@ final class NaturalPaths {
             }
         }
     }
+    private void gardenClusters(PathProfile profile,double half) {
+        for (double d=4;d<profile.length()-2;d+=Math.max(4,12-options.decoration()*2)) {
+            var p=profile.point(d); var dir=profile.tangent(d);
+            int side=PathMath.hash((int)d,0,seed)>0.5?1:-1;
+            for (int j=0;j<5;j++) {
+                double offset=half+1.5+(j%2)*0.9;
+                int x=(int)Math.round(p.x()+dir[1]*offset*side+dir[0]*(j/2.0-1));
+                int z=(int)Math.round(p.z()-dir[0]*offset*side+dir[1]*(j/2.0-1));
+                var g=terrain.at(x,z,p.y()); int y=g.y()+1;
+                if (g.kind()!=PathRouter.Kind.LAND || !free(x,y,z)) continue;
+                if (j==0 && style.layout==Layout.TRAIL) put(x,y,z,style.trim);
+                else if (j%2==0 && flowerGround(style.flower,x,g.y(),z)) put(x,y,z,style.flower);
+                else if (flowerGround(style.shrub,x,g.y(),z)) put(x,y,z,leaf(style.shrub));
+            }
+        }
+    }
+
     private String leaf(String name) { return name.endsWith("_leaves")?name+"[persistent=true]":name; }
     private boolean flowerGround(String flower,int x,int y,int z) {
         String ground=PathTerrain.id(op.edit.getBlock(x,y,z));
