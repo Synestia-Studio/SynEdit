@@ -52,6 +52,7 @@ final class NaturalPaths {
     private final PathOptions options;
     private final PathTerrain terrain;
     private final WorkshopOptions workshop;
+    private int startWidth;
     private final Map<String,BaseBlock> palette=new HashMap<>();
     private final Map<BlockVector3,BaseBlock> changes=new LinkedHashMap<>();
     private Style style;
@@ -91,6 +92,7 @@ final class NaturalPaths {
     Map<BlockVector3,BaseBlock> plan(List<BlockVector3> marks,int width,String name,boolean decorated,Pattern override) {
         changes.clear();
         notices.clear();
+        startWidth=width;
         style=STYLES.get(name);
         if (style==null) throw new IllegalArgumentException("Unknown path style: "+name);
         var points=marks.stream().map(p -> new PathMath.Point(p.x(),p.y(),p.z())).toList();
@@ -100,10 +102,10 @@ final class NaturalPaths {
             if (expanded.size()>points.size()) notices.add("Added mountain switchbacks to reduce grading.");
             points=expanded;
         }
-        var router=new PathRouter(routeTerrain,options,width);
+        var router=new PathRouter(routeTerrain,options,Math.max(width,workshop.has(WorkshopOptions.Feature.WIDTH)?workshop.endWidth():width));
         var route=router.route(points);
         notices.addAll(router.notices());
-        double half=width/2.0;
+        double half=Math.max(width,workshop.has(WorkshopOptions.Feature.WIDTH)?workshop.endWidth():width)/2.0;
         var line=PathMath.spline(route,options.curve());
         PathProfile profile;
         PathCrossings crossings;
@@ -129,14 +131,15 @@ final class NaturalPaths {
             var span=crossings.at(c.x(),c.z());
             double wobble=options.edges() && style.layout==Layout.TRAIL
                     ? (PathMath.noise(c.x(),c.z(),8,seed+7)-0.5)*1.8 : 0;
-            double edge=c.distance()-half-wobble;
+            double localHalf=span!=null?half:halfAt(c.station(),profile.length());
+            double edge=c.distance()-localHalf-wobble;
             if (span==null && edge>0.15) continue;
             if (span==null && options.edges() && style.layout==Layout.TRAIL && edge> -0.5 &&
                     PathMath.noise(c.x(),c.z(),2.3,seed+13)<0.38) continue;
             var ground=terrain.at(c.x(),c.z(),c.y());
             if (ground.kind()==PathRouter.Kind.BLOCKED) {
                 // Preserve obstacles at the verge. Never cut trees or structures to fill an edge.
-                if (c.distance()<Math.max(0.75,half-1.25))
+                if (c.distance()<Math.max(0.75,localHalf-1.25))
                     throw new IllegalArgumentException("Path center is obstructed at X "+c.x()+", Z "+c.z()
                             +". Move the nearby point or reduce width.");
                 continue;
@@ -166,7 +169,7 @@ final class NaturalPaths {
                 Integer uphill=levelAt(surfaces,x+piece.dx(),z+piece.dz());
                 // Keep the inset within a half block of the upper landing.
                 if (uphill!=null && uphill==surface.level())
-                    piece=PathTread.inset(piece,x,z,c.side(),half,seed);
+                    piece=PathTread.inset(piece,x,z,c.side(),halfAt(c.station(),profile.length()),seed);
             }
             int y=piece.y();
             if (!ground.liquid() && Math.abs(y-ground.y())>3)
@@ -182,7 +185,7 @@ final class NaturalPaths {
             }
             var bp=bridge?BridgePalette.select(workshop,surface.bridgeKind()==PathRouter.Kind.LAVA):null;
             String tread=bp!=null?(border(surfaces,x,z)?bp.trim():bp.deck())
-                    :surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone_bricks":material(c,half,bridge,border(surfaces,x,z));
+                    :surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone_bricks":material(c,halfAt(c.station(),profile.length()),bridge,border(surfaces,x,z));
             if (tread.endsWith("_log")) {
                 tread+="[axis="+(Math.abs(dir[0])>Math.abs(dir[1])?"z":"x")+"]";
             }
@@ -196,7 +199,7 @@ final class NaturalPaths {
                 }
             }
             var p=BlockVector3.at(x,y,z);
-            if (override!=null && c.distance()<half-0.75 && !bridge && piece.shape()==PathTread.Shape.FULL) put(p,override.applyBlock(p));
+            if (override!=null && c.distance()<halfAt(c.station(),profile.length())-0.75 && !bridge && piece.shape()==PathTread.Shape.FULL) put(p,override.applyBlock(p));
             else put(x,y,z,tread);
             if (ground.kind()==PathRouter.Kind.WATER && !bridge) {
                 boolean supported=false;
@@ -234,6 +237,11 @@ final class NaturalPaths {
         if (decorated && options.decoration()>0 && workshop.has(WorkshopOptions.Feature.GARDENS))
             gardenClusters(profile,half);
         return new LinkedHashMap<>(changes);
+    }
+
+    private double halfAt(double d,double length) {
+        return workshop.has(WorkshopOptions.Feature.WIDTH)
+                ?PathWidths.half(d,length,startWidth,workshop.endWidth()):startWidth/2.0;
     }
 
     private PathRouter.Probe profileProbe(PathCrossings crossings) {
@@ -290,8 +298,8 @@ final class NaturalPaths {
         for (double d=2;d<profile.length()-2;d+=0.5) {
             var p=profile.point(d); var dir=profile.tangent(d);
             for (int side:new int[]{-1,1}) {
-                int x=(int)Math.round(p.x()+dir[1]*(half+1.25)*side);
-                int z=(int)Math.round(p.z()-dir[0]*(half+1.25)*side);
+                int x=(int)Math.round(p.x()+dir[1]*(halfAt(d,profile.length())+1.25)*side);
+                int z=(int)Math.round(p.z()-dir[0]*(halfAt(d,profile.length())+1.25)*side);
                 if (surfaces.containsKey(PathMath.key(x,z))) continue;
                 var g=terrain.at(x,z,p.y());
                 if (g.kind()!=PathRouter.Kind.LAND || g.y()-1<op.minY) continue;
@@ -356,7 +364,7 @@ final class NaturalPaths {
             for (int side : new int[]{-1,1}) {
                 double roll=PathMath.hash((int)Math.round(p.x()),(int)Math.round(p.z()),seed+side*71);
                 if (style.layout==Layout.TRAIL && roll<0.28) continue;
-                double offset=half+1.2+(style.layout==Layout.TRAIL?roll:0);
+                double offset=halfAt(d,profile.length())+1.2+(style.layout==Layout.TRAIL?roll:0);
                 int x=(int)Math.round(p.x()+tangent[1]*offset*side);
                 int z=(int)Math.round(p.z()-tangent[0]*offset*side);
                 var cell=terrain.at(x,z,p.y());
@@ -394,7 +402,7 @@ final class NaturalPaths {
             var p=profile.point(d); var dir=profile.tangent(d);
             int side=PathMath.hash((int)d,0,seed)>0.5?1:-1;
             for (int j=0;j<5;j++) {
-                double offset=half+1.5+(j%2)*0.9;
+                double offset=halfAt(d,profile.length())+1.5+(j%2)*0.9;
                 int x=(int)Math.round(p.x()+dir[1]*offset*side+dir[0]*(j/2.0-1));
                 int z=(int)Math.round(p.z()-dir[0]*offset*side+dir[1]*(j/2.0-1));
                 var g=terrain.at(x,z,p.y()); int y=g.y()+1;
