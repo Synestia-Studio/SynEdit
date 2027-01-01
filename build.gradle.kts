@@ -1,7 +1,7 @@
 plugins { java }
 
 group = "studio.synestia.synedit"
-version = "0.11.0"
+version = "0.12.0"
 
 repositories {
     mavenCentral()

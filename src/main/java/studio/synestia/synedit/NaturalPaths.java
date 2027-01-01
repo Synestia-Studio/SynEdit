@@ -94,12 +94,13 @@ final class NaturalPaths {
         style=STYLES.get(name);
         if (style==null) throw new IllegalArgumentException("Unknown path style: "+name);
         var points=marks.stream().map(p -> new PathMath.Point(p.x(),p.y(),p.z())).toList();
+        PathRouter.Probe routeTerrain=workshop.has(WorkshopOptions.Feature.TREES)?new TreeProtection(terrain):terrain;
         if (workshop.has(WorkshopOptions.Feature.SWITCHBACKS) && options.route()) {
-            var expanded=MountainRoutes.expand(points,terrain);
+            var expanded=MountainRoutes.expand(points,routeTerrain);
             if (expanded.size()>points.size()) notices.add("Added mountain switchbacks to reduce grading.");
             points=expanded;
         }
-        var router=new PathRouter(terrain,options,width);
+        var router=new PathRouter(routeTerrain,options,width);
         var route=router.route(points);
         notices.addAll(router.notices());
         double half=width/2.0;

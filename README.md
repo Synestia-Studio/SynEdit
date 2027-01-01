@@ -218,3 +218,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Retaining walls](docs/workshop/retaining-walls.md)
 
 - [Smart stairs](docs/workshop/smart-stairs.md)
+
+- [Tree preservation](docs/workshop/tree-preservation.md)
