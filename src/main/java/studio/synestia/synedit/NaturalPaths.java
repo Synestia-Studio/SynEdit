@@ -178,7 +178,9 @@ final class NaturalPaths {
                     else break;
                 }
             }
-            String tread=surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone_bricks":material(c,half,bridge,border(surfaces,x,z));
+            var bp=bridge?BridgePalette.select(workshop,surface.bridgeKind()==PathRouter.Kind.LAVA):null;
+            String tread=bp!=null?(border(surfaces,x,z)?bp.trim():bp.deck())
+                    :surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone_bricks":material(c,half,bridge,border(surfaces,x,z));
             if (tread.endsWith("_log")) {
                 tread+="[axis="+(Math.abs(dir[0])>Math.abs(dir[1])?"z":"x")+"]";
             }
@@ -206,13 +208,19 @@ final class NaturalPaths {
                         +". Widen the crossing or use a manual bridge.");
             }
             if (bridge && ground.liquid()) {
-                put(x,y-1,z,surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone":style.support);
+                String support=bp!=null?bp.support():surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone":style.support;
+                put(x,y-1,z,support);
+                if (bp!=null && bp.arch()) {
+                    var span=crossings.at(x,z);
+                    int depth=BridgePalette.archDepth(BridgePalette.fraction(span,x,z));
+                    for (int h=2;h<=depth;h++) put(x,y-h,z,support);
+                }
                 if ((int)Math.floor(c.station())%6==0 && Math.abs(c.side())<1.4) {
                     for (int h=y-2;h>=Math.max(op.minY,y-16);h--) {
                         var s=op.edit.getBlock(x,h,z);
                         String id=PathTerrain.id(s);
                         if (!s.isAir() && !id.equals("water") && !id.equals("lava")) break;
-                        put(x,h,z,surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone":style.support);
+                        put(x,h,z,support);
                     }
                 }
             }
@@ -286,7 +294,9 @@ final class NaturalPaths {
         var blocks=new HashSet<>(PathRails.blocks(rails));
         blocks.removeIf(p -> !free(p.x(),p.y(),p.z()));
         for (var p:blocks) {
-            String rail=lava.containsKey(PathMath.key(p.x(),p.z()))?"polished_blackstone_brick_wall"
+            boolean hot=lava.containsKey(PathMath.key(p.x(),p.z()));
+            var bp=BridgePalette.select(workshop,hot);
+            String rail=bp!=null?PathRails.railMaterial(bp.rail()):hot?"polished_blackstone_brick_wall"
                     :PathRails.railMaterial(style.post());
             put(p.x(),p.y(),p.z(),PathRails.state(rail,p,blocks));
         }

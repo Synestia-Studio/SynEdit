@@ -212,3 +212,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Mountain switchbacks](docs/workshop/mountain-switchbacks.md)
 
 - [Path junctions](docs/workshop/path-junctions.md)
+
+- [Bridge styles](docs/workshop/bridge-styles.md)
