@@ -390,7 +390,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player) || !sender.hasPermission("synedit.use")) return List.of();
         List<String> options = args.length == 1
-                ? List.of("gui","help","workshop","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
+                ? List.of("gui","help","workshop","junction","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
                           "extrude","scatter","tree","detail","off","menu")
                 : args.length == 2 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? new ArrayList<>(NaturalPaths.STYLES.keySet())
                 : args.length == 5 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? List.of("decorated","plain")
@@ -408,6 +408,14 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 case "wand" -> giveWand(p);
                 case "settings" -> menu(p,"settings",0);
                 case "workshop" -> workshopCommand(p,a);
+                case "junction" -> {
+                    if (a.length!=3) throw new IllegalArgumentException("/se junction <style> <width>");
+                    var pts=List.copyOf(marks(p)); int width=number(a[2],2,32);
+                    String style=a[1].toLowerCase(Locale.ROOT);
+                    var settings=options(p); var w=workshop(p);
+                    if (!w.has(WorkshopOptions.Feature.JUNCTIONS)) throw new IllegalArgumentException("Enable path junctions in /se workshop.");
+                    run(p,(op,c)->PathJunction.build(op,pts,style,width,w,settings));
+                }
                 case "option" -> {
                     if (a.length!=3) throw new IllegalArgumentException("/se option <curve|route|bridges|trees|edges|lights|decoration|steps|stagger> <value>");
                     option(p,a[1],a[2].toLowerCase(Locale.ROOT));

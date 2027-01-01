@@ -210,3 +210,5 @@ The JAR is written to `build/libs/`. Build dependencies are compile-only and are
 Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/workshop).
 
 - [Mountain switchbacks](docs/workshop/mountain-switchbacks.md)
+
+- [Path junctions](docs/workshop/path-junctions.md)
