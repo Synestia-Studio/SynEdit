@@ -93,6 +93,10 @@ final class NaturalPaths {
         changes.clear();
         notices.clear();
         startWidth=width;
+        if (workshop.has(WorkshopOptions.Feature.PRESETS) && name.equals("natural"))
+            name=switch(workshop.preset()) {
+                case "nether" -> "nether"; case "end" -> "end"; case "desert" -> "desert"; default -> name;
+            };
         style=STYLES.get(name);
         if (style==null) throw new IllegalArgumentException("Unknown path style: "+name);
         var points=marks.stream().map(p -> new PathMath.Point(p.x(),p.y(),p.z())).toList();

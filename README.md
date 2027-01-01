@@ -234,3 +234,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Live editing](docs/workshop/live-editing.md)
 
 - [Terrain diagnostics](docs/workshop/terrain-diagnostics.md)
+
+- [Dimension presets](docs/workshop/dimension-presets.md)
