@@ -226,3 +226,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Drainage](docs/workshop/drainage.md)
 
 - [Variable width](docs/workshop/variable-width.md)
+
+- [Custom patterns](docs/workshop/custom-patterns.md)

@@ -326,7 +326,10 @@ public final class SynEdit extends JavaPlugin implements Listener {
             try (var edit=we.newEditSessionBuilder().world(world).actor(actor).build()) {
                 var op=new Operations(edit,min,max,limit,columns);
                 var designer=new NaturalPaths(op,seed,settings,workshop);
-                plan=designer.plan(pts,width,style,decorated,null);
+                var ctx=new ParserContext(); ctx.setActor(actor); ctx.setWorld(world); ctx.setExtent(edit);
+                Pattern paving=workshop.has(WorkshopOptions.Feature.PATTERNS) && !workshop.pattern().equals("none")
+                        ?pattern(workshop.pattern(),ctx):null;
+                plan=designer.plan(pts,width,style,decorated,paving);
                 notices=designer.notices();
                 for (var v:plan.keySet()) original.put(v,edit.getBlock(v));
             } catch (Exception ex) { error=ex.getMessage()==null ? ex.toString() : ex.getMessage(); }
@@ -467,7 +470,9 @@ public final class SynEdit extends JavaPlugin implements Listener {
                     else {
                         clearPreview(p);
                         var settings=options(p); var workshop=workshop(p);
-                        run(p, (op,c) -> new NaturalPaths(op,seed,settings,workshop).generate(pts,width,style,mode.equals("decorated"),null));
+                        run(p, (op,c) -> new NaturalPaths(op,seed,settings,workshop).generate(pts,width,style,mode.equals("decorated"),
+                                workshop.has(WorkshopOptions.Feature.PATTERNS) && !workshop.pattern().equals("none")
+                                        ?pattern(workshop.pattern(),c):null));
                     }
                 }
                 case "build" -> buildPreview(p);
