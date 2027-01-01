@@ -232,3 +232,5 @@ Open `/se workshop` for feature controls. Guides are in [docs/workshop](docs/wor
 - [Schematic modules](docs/workshop/schematic-modules.md)
 
 - [Live editing](docs/workshop/live-editing.md)
+
+- [Terrain diagnostics](docs/workshop/terrain-diagnostics.md)

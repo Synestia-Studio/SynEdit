@@ -423,7 +423,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player) || !sender.hasPermission("synedit.use")) return List.of();
         List<String> options = args.length == 1
-                ? List.of("gui","help","workshop","junction","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
+                ? List.of("gui","help","workshop","junction","diagnose","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
                           "extrude","scatter","tree","detail","off","menu")
                 : args.length == 2 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? new ArrayList<>(NaturalPaths.STYLES.keySet())
                 : args.length == 5 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? List.of("decorated","plain")
@@ -441,6 +441,22 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 case "wand" -> giveWand(p);
                 case "settings" -> menu(p,"settings",0);
                 case "workshop" -> workshopCommand(p,a);
+                case "diagnose" -> {
+                    var pts=path(p).stream().map(v->new PathMath.Point(v.x(),v.y(),v.z())).toList();
+                    run(p,(op,c)-> {
+                        var findings=PathDiagnostics.inspect(pts,new PathTerrain(op));
+                        Bukkit.getScheduler().runTask(this,()-> {
+                            if (!p.isOnline()) return;
+                            msg(p,"Route diagnostics: "+findings.size()+" findings (maximum 64).");
+                            for (var f:findings) {
+                                msg(p,f.reason()+" at X "+f.x()+", Y "+f.y()+", Z "+f.z());
+                                var color=f.reason().equals("obstacle")?org.bukkit.Color.RED:org.bukkit.Color.ORANGE;
+                                p.spawnParticle(Particle.DUST,location(p,BlockVector3.at(f.x(),f.y()+1,f.z())).add(.5,.2,.5),
+                                        8,.2,.2,.2,new Particle.DustOptions(color,1.2f));
+                            }
+                        });
+                    });
+                }
                 case "junction" -> {
                     if (a.length!=3) throw new IllegalArgumentException("/se junction <style> <width>");
                     var pts=List.copyOf(marks(p)); int width=number(a[2],2,32);
@@ -748,7 +764,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
         if (!(e.getWhoClicked() instanceof Player p)) return;
         int slot = e.getRawSlot();
         if (slot < 0 || slot >= 54 || e.getCurrentItem() == null) return;
-        String page = h.page; int index = h.index;
+        String page = h.page; int index = h.index; boolean right=e.isRightClick();
         Bukkit.getScheduler().runTask(this, () -> {
             if (!p.isOnline()) return;
             if (slot == 49 && !page.equals("home")) { menu(p, "home", 0); return; }
@@ -822,6 +838,9 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 if (row>=0 && row<=2 && col>=0 && col<7 && index2<WorkshopOptions.Feature.values().length) {
                     var feature=WorkshopOptions.Feature.values()[index2];
                     if (!feature.available()) return;
+                    if (feature==WorkshopOptions.Feature.DIAGNOSTICS && !right) {
+                        p.closeInventory(); Bukkit.dispatchCommand(p,"synedit diagnose"); return;
+                    }
                     workshops.put(p.getUniqueId(),workshop(p).toggle(feature));
                 } else if (slot==37) {
                     var values=List.of("auto","wood","stone","nether","end");
