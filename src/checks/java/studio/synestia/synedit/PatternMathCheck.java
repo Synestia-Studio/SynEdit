@@ -16,6 +16,13 @@ public final class PatternMathCheck {
         check(PatternMath.first("sestripe", 0, 0, 4, 2), "stripe");
         check(PatternMath.first("sebrick", 1, 0, 0, 2), "mortar");
         check(PatternMath.first("sezigzag", 0, 0, 2, 2), "zigzag");
+        check(PatternMath.first("sefloorbrick",1,100,0,3),"floor mortar");
+        check(!PatternMath.first("sefloorbrick",1,100,1,3),"floor brick interior");
+        check(PatternMath.first("sefloorbrick",3,0,5,3),"staggered floor joint");
+        check(PatternMath.first("seherringbone",0,0,0,1) ==
+                PatternMath.first("seherringbone",1,0,0,1),"horizontal herringbone tile");
+        check(PatternMath.first("seherringbone",3,0,0,1) ==
+                PatternMath.first("seherringbone",3,0,1,1),"vertical herringbone tile");
         check(Motifs.NAMES.size() == 30, "motif count");
         for (String name : Motifs.NAMES) {
             boolean[] seen = new boolean[3];

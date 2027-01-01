@@ -1,7 +1,7 @@
 plugins { java }
 
 group = "studio.synestia.synedit"
-version = "0.3.0"
+version = "0.6.6"
 
 repositories {
     mavenCentral()
@@ -31,3 +31,30 @@ val verifyPatternMath = tasks.register<JavaExec>("verifyPatternMath") {
     mainClass.set("studio.synestia.synedit.PatternMathCheck")
 }
 tasks.check { dependsOn(verifyPatternMath) }
+
+val verifyPathMath = tasks.register<JavaExec>("verifyPathMath") {
+    dependsOn(tasks.named(checks.classesTaskName))
+    classpath = checks.runtimeClasspath
+    mainClass.set("studio.synestia.synedit.PathMathCheck")
+}
+tasks.check { dependsOn(verifyPathMath) }
+val verifyPathRoutes = tasks.register<JavaExec>("verifyPathRoutes") {
+    dependsOn(tasks.named(checks.classesTaskName))
+    classpath = checks.runtimeClasspath
+    mainClass.set("studio.synestia.synedit.PathRouteCheck")
+}
+tasks.check { dependsOn(verifyPathRoutes) }
+
+val verifyPathRails = tasks.register<JavaExec>("verifyPathRails") {
+    dependsOn(tasks.named(checks.classesTaskName))
+    classpath = checks.runtimeClasspath
+    mainClass.set("studio.synestia.synedit.PathRailsCheck")
+}
+tasks.check { dependsOn(verifyPathRails) }
+
+val verifyPathCrossings = tasks.register<JavaExec>("verifyPathCrossings") {
+    dependsOn(tasks.named(checks.classesTaskName))
+    classpath = checks.runtimeClasspath
+    mainClass.set("studio.synestia.synedit.PathCrossingsCheck")
+}
+tasks.check { dependsOn(verifyPathCrossings) }

@@ -34,6 +34,67 @@ Put your own `.schem` or `.schematic` files in `plugins/SynEdit/schematics/`. Us
 
 Edits use FAWE edit sessions and are recorded for `//undo` and `//redo` when FAWE history is enabled. Large edits can hit the configured limits in `config.yml`. If an operation stops after making changes, undo the partial edit before retrying.
 
+## Path designer
+
+The path designer plans a continuous tread, optional contrasting borders, planted verges and lamps. Formal styles use repeated inlays and paired lamps. Trails use larger patches and irregular edges. Boardwalks use transverse timber accents. Stepping paths leave gaps between stones.
+
+### Draw and preview
+
+1. Run `/se wand`. Right-click ground to add route points.
+2. Hold right-click on an existing point, aim at a new block and release to move it. The wand is a spyglass, so the client zooms while held. Left-click near a point to select it and right-click to place it as an alternative. Left-click away from a point removes the last one.
+3. Sneak-right-click to choose a style. The preview is visible only to you.
+4. Open `/se review` for width, shuffle, decoration and style controls. Open **Path settings** for curve, routing, bridges, obstacle clearance, edges, lights, density, stairs and staggered slab insets.
+5. Build from the review menu or run `/se build`. Use `/se cancel` to discard the preview and `//undo` to undo a build.
+
+Dragging shows a particle guide. The full block preview is recalculated when you release. If the route is obstructed, move a point or add a waypoint and preview again.
+
+### Commands
+
+```text
+/se point
+/se points
+/se point move 2
+/se point remove 2
+/se clear
+/se preview royal 7 42 decorated
+/se option curve gentle
+/se option route on
+/se option bridges on
+/se option lights off
+/se option decoration 3
+/se review
+/se build
+```
+
+Look at a block for `/se point` and `/se point move`. The point numbers start at 1. `/se pathstyle <style> <width> [seed] [decorated|plain]` builds directly. `/se preview <style> <width> [seed] [decorated|plain]` previews first. Width is 2–32 blocks. The optional seed defaults to 0. Options are per player for the current session.
+
+Curve options are `straight`, `gentle`, `balanced` and `tight`. The `route`, `bridges`, `trees`, `edges`, `lights`, `steps` and `stagger` options accept `on` or `off`. Decoration density accepts 0–3. Plain mode omits verge decoration and lights.
+
+### Styles
+
+The GUI includes 29 designs. Examples include `royal` for a bordered stone avenue, `copper` for a copper avenue, `stepping` for spaced stones, `boardwalk` and `spruce_walk` for timber, and `natural`, `woodland`, `garden`, `cherry` and `desert` for landscaped trails. Nether designs include `nether`, `crimson`, `warped`, `basalt` and `fortress`. End designs include `end`, `purpur`, `chorus` and `void`.
+
+### Terrain and limits
+
+Routing searches for a lower-grade route around obstacles and can form switchbacks on hills. Water runs at least five sampled blocks long use a straight, level bridge extended onto the banks. Shorter water patches are filled only under the path, with no rails. Lava crossings use bridges. Shallow-water filling searches up to 16 blocks for support and rejects deeper patches. Bridge placement is based on the route centerline. The threshold is currently fixed. Slope stairs, bottom slabs and borders follow the route. The grade is rounded to half-block heights. The planner checks adjacent planned heights before choosing an uphill stair, and uses matching bottom slabs for half-height levels. At awkward diagonal edges it may retain full blocks to avoid a raised transverse ridge. With `stagger` enabled, selected land stair treads become bottom-slab insets in small connected patches. The planner keeps full landings and only insets where the upper landing is within half a block. Bridge decks are unchanged. Turn off `stagger` for uniform stairs, or `steps` to use full blocks only. The planner limits grading to three blocks above or below the local surface and may reject steep or obstructed routes. Add waypoints, narrow the path or split long routes if needed. Each pair of waypoints must be within 512 blocks. Search space and support depth are bounded.
+
+The terrain classifier recognizes common natural blocks, riverbank vegetation and some paving materials. Obstacles along the outer verge are preserved and the edge is trimmed. If a waypoint is obstructed, routing searches within 12 blocks for a clear corridor and reports the adjusted coordinates in preview. If no corridor is found, the error includes the waypoint coordinates. Trees and structures are preserved. If smoothing crosses an obstacle, routing can retry with straight segments. Existing builds made from those materials can be mistaken for ground. Inspect the preview before building. Preview size is limited by `max-preview-blocks`. Building checks that the previewed block states have not changed. FAWE history handles undo. The designer is independently implemented for Paper and FAWE and contains no Pathmaker code or assets.
+
+For preparing your own decoration and bridge pieces, see [Building assets](docs/BUILDING_ASSETS.md). Custom schematic loading is planned and is not included in this release.
+
+### Bridge rails and paving
+
+Automatic bridges use solid decking and connected wall or fence states. Their rails follow cardinally connected deck cells through bends. Formal borders follow the edge of the planned footprint. Bridge decks over lava use nonflammable blocks.
+
+For a manually marked bridge, choose a rail material after the paving pattern. The default is `oak_fence`. Widths of 1–2 omit rails.
+
+```text
+/se bridge 5 stone_bricks stone_brick_wall
+/se bridge 5 oak_planks spruce_fence
+```
+
+Manual bridges follow the marked elevations and build immediately. Test in a copy of the world before placing a large bridge.
+
 ## Patterns
 
 Use these directly in FAWE pattern arguments.
@@ -44,6 +105,8 @@ Use these directly in FAWE pattern arguments.
 //set #sestripe[white_concrete][black_concrete][3]
 //set #segrid[stone_bricks][smooth_stone][4]
 //set #sebrick[gray_concrete][bricks][3]
+//set #sefloorbrick[gray_concrete][bricks][3]
+//set #seherringbone[oak_planks][spruce_planks][1]
 //set #sediagonal[stone][diorite][3]
 //set #sedots[moss_block][stone][3]
 //set #sezigzag[white_concrete][black_concrete][3]

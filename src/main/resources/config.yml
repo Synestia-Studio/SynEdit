@@ -2,3 +2,5 @@
 max-blocks: 500000
 # Maximum number of columns scanned in a selection.
 max-columns: 100000
+# Maximum number of client-side block changes in a path preview.
+max-preview-blocks: 12000

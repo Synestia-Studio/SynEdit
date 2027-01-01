@@ -16,7 +16,7 @@ final class BuilderPatterns {
     BuilderPatterns(WorldEdit worldEdit) { this.worldEdit = worldEdit; }
 
     void register() {
-        for (String kind : List.of("secheck", "secheck3d", "sestripe", "segrid", "sebrick", "sediagonal", "sedots", "sezigzag")) {
+        for (String kind : List.of("secheck", "secheck3d", "sestripe", "segrid", "sebrick", "sefloorbrick", "seherringbone", "sediagonal", "sedots", "sezigzag")) {
             var parser = new RichParser<Pattern>(worldEdit, "#" + kind) {
                 @Override protected Pattern parseFromInput(String[] args, ParserContext context) throws InputParseException {
                     if (args.length < 2 || args.length > 3)

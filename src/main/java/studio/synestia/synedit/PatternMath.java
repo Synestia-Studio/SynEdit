@@ -12,6 +12,14 @@ final class PatternMath {
             case "sediagonal" -> (Math.floorDiv(px + pz, size) & 1) == 0;
             case "sedots" -> Math.floorMod(px, size + 1) == 0 && Math.floorMod(pz, size + 1) == 0;
             case "sezigzag" -> Math.floorMod(px + Math.abs(Math.floorMod(pz, 2 * size) - size), 2 * size) < size;
+            case "sefloorbrick" -> Math.floorMod(pz,size+1)==0 ||
+                    Math.floorMod(px + Math.floorDiv(pz,size+1)*size,2*size)==0;
+            case "seherringbone" -> {
+                int r=Math.floorMod(x-z,4);
+                int startX=r<2?x-r:x;
+                int startZ=r<2?z:z-(3-r);
+                yield ((Math.floorDiv(startX,2)+Math.floorDiv(startZ,2)) & 1)==0;
+            }
             case "sebrick" -> Math.floorMod(py, size + 1) == 0 ||
                     Math.floorMod(px + Math.floorDiv(py, size + 1) * size, 2 * size) == 0;
             default -> throw new IllegalArgumentException("Unknown pattern " + kind);

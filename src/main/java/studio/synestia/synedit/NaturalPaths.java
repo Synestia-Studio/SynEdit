@@ -1,0 +1,338 @@
+package studio.synestia.synedit;
+
+import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.world.block.*;
+import java.util.*;
+
+/** Composes a graded tread, borders, bridges and planted verges along a route. */
+final class NaturalPaths {
+    enum Layout { TRAIL, FORMAL, BOARDWALK, STEPPING }
+    record Style(String base,String accent,String trim,String stairs,String post,String light,
+                 String shrub,String flower,String support,Layout layout) {}
+    static final Map<String,Style> STYLES=new LinkedHashMap<>();
+    static {
+        add("natural","dirt_path","coarse_dirt","rooted_dirt","cobblestone_stairs","oak_fence","lantern","oak_leaves","oxeye_daisy","oak_log",Layout.TRAIL);
+        add("rustic","packed_mud","bricks","mud_bricks","mud_brick_stairs","spruce_fence","lantern","azalea_leaves","dandelion","spruce_log",Layout.TRAIL);
+        add("stone","cobblestone","mossy_cobblestone","stone_bricks","cobblestone_stairs","spruce_fence","lantern","azalea_leaves","fern","stone_bricks",Layout.TRAIL);
+        add("desert","sandstone","cut_sandstone","smooth_sandstone","sandstone_stairs","acacia_fence","lantern","dead_bush","dead_bush","cut_sandstone",Layout.TRAIL);
+        add("garden","stone_bricks","mossy_stone_bricks","andesite","stone_brick_stairs","dark_oak_fence","lantern","flowering_azalea_leaves","allium","stone_bricks",Layout.TRAIL);
+        add("village","dirt_path","coarse_dirt","bricks","brick_stairs","oak_fence","lantern","oak_leaves","poppy","oak_log",Layout.TRAIL);
+        add("woodland","coarse_dirt","rooted_dirt","podzol","spruce_stairs","spruce_fence","lantern","spruce_leaves","fern","spruce_log",Layout.TRAIL);
+        add("alpine","andesite","gravel","stone","andesite_stairs","spruce_fence","lantern","spruce_leaves","oxeye_daisy","stone",Layout.TRAIL);
+        add("badlands","red_sandstone","red_terracotta","terracotta","red_sandstone_stairs","acacia_fence","lantern","dead_bush","dead_bush","red_sandstone",Layout.TRAIL);
+        add("coastal","sandstone","sand","cut_sandstone","sandstone_stairs","oak_fence","lantern","dead_bush","dead_bush","cut_sandstone",Layout.TRAIL);
+        add("courtyard","stone_bricks","cracked_stone_bricks","polished_andesite","stone_brick_stairs","dark_oak_fence","lantern","azalea_leaves","white_tulip","stone_bricks",Layout.FORMAL);
+        add("twilight","deepslate_bricks","cracked_deepslate_bricks","polished_deepslate","deepslate_brick_stairs","dark_oak_fence","soul_lantern","azalea_leaves","allium","polished_deepslate",Layout.FORMAL);
+        add("royal","stone_bricks","smooth_stone","deepslate_bricks","stone_brick_stairs","stone_brick_wall","lantern","oak_leaves","oxeye_daisy","stone_bricks",Layout.FORMAL);
+        add("copper","waxed_cut_copper","waxed_exposed_cut_copper","waxed_oxidized_cut_copper","waxed_cut_copper_stairs","deepslate_brick_wall","soul_lantern","azalea_leaves","allium","polished_deepslate",Layout.FORMAL);
+        add("boardwalk","oak_planks","stripped_oak_log","dark_oak_planks","oak_stairs","oak_fence","lantern","oak_leaves","oxeye_daisy","oak_log",Layout.BOARDWALK);
+        add("spruce_walk","spruce_planks","stripped_spruce_log","dark_oak_planks","spruce_stairs","spruce_fence","lantern","spruce_leaves","fern","spruce_log",Layout.BOARDWALK);
+        add("stepping","smooth_stone","diorite","stone","stone_brick_stairs","oak_fence","lantern","flowering_azalea_leaves","allium","stone",Layout.STEPPING);
+        add("cherry","cherry_planks","pink_terracotta","stripped_cherry_log","cherry_stairs","cherry_fence","lantern","cherry_leaves","pink_tulip","cherry_log",Layout.FORMAL);
+        add("marble","quartz_block","smooth_quartz","polished_diorite","quartz_stairs","quartz_pillar","lantern","azalea_leaves","white_tulip","quartz_block",Layout.FORMAL);
+        add("brickway","bricks","terracotta","granite","brick_stairs","brick_wall","lantern","oak_leaves","poppy","bricks",Layout.FORMAL);
+        add("nether","nether_bricks","red_nether_bricks","blackstone","nether_brick_stairs","nether_brick_fence","soul_lantern","crimson_roots","crimson_roots","nether_bricks",Layout.FORMAL);
+        add("crimson","crimson_planks","crimson_hyphae","red_nether_bricks","crimson_stairs","crimson_fence","soul_lantern","crimson_roots","crimson_roots","crimson_stem",Layout.BOARDWALK);
+        add("warped","warped_planks","warped_hyphae","oxidized_cut_copper","warped_stairs","warped_fence","soul_lantern","warped_roots","warped_roots","warped_stem",Layout.BOARDWALK);
+        add("basalt","polished_basalt","polished_blackstone","blackstone","polished_blackstone_brick_stairs","polished_blackstone_brick_wall","soul_lantern","blackstone","magma_block","basalt",Layout.FORMAL);
+        add("fortress","polished_blackstone_bricks","cracked_polished_blackstone_bricks","blackstone","polished_blackstone_brick_stairs","polished_blackstone_brick_wall","lantern","blackstone","blackstone","blackstone",Layout.FORMAL);
+        add("end","end_stone_bricks","end_stone","purpur_block","end_stone_brick_stairs","purpur_pillar","end_rod","end_stone","chorus_flower","end_stone_bricks",Layout.FORMAL);
+        add("purpur","purpur_block","purpur_pillar","end_stone_bricks","purpur_stairs","purpur_pillar","end_rod","purpur_block","chorus_flower","purpur_block",Layout.FORMAL);
+        add("chorus","end_stone","end_stone_bricks","purpur_block","end_stone_brick_stairs","purpur_pillar","end_rod","purpur_block","chorus_flower","end_stone",Layout.TRAIL);
+        add("void","obsidian","crying_obsidian","purpur_block","polished_blackstone_brick_stairs","polished_blackstone_brick_wall","end_rod","obsidian","amethyst_cluster","obsidian",Layout.FORMAL);
+    }
+    private static void add(String name,String base,String accent,String trim,String stairs,String post,
+                            String light,String shrub,String flower,String support,Layout layout) {
+        STYLES.put(name,new Style(base,accent,trim,stairs,post,light,shrub,flower,support,layout));
+    }
+
+    private final Operations op;
+    private final long seed;
+    private final PathOptions options;
+    private final PathTerrain terrain;
+    private final Map<String,BaseBlock> palette=new HashMap<>();
+    private final Map<BlockVector3,BaseBlock> changes=new LinkedHashMap<>();
+    private Style style;
+    private final List<String> notices=new ArrayList<>();
+    List<String> notices() { return List.copyOf(notices); }
+    private record Surface(PathMath.Column column,PathRouter.Cell ground,int level,PathRouter.Kind bridgeKind) {
+        boolean bridge() { return bridgeKind!=null; }
+    }
+    NaturalPaths(Operations op,long seed) { this(op,seed,PathOptions.defaults()); }
+    NaturalPaths(Operations op,long seed,PathOptions options) {
+        this.op=op; this.seed=seed; this.options=options; terrain=new PathTerrain(op);
+    }
+    private BaseBlock block(String name) {
+        return palette.computeIfAbsent(name,k -> {
+            try { return BlockState.get("minecraft:"+k).toBaseBlock(); }
+            catch (Exception ex) { throw new IllegalArgumentException("Invalid path block "+k,ex); }
+        });
+    }
+    private void put(int x,int y,int z,String name) { put(BlockVector3.at(x,y,z),block(name)); }
+    private void put(BlockVector3 p,BaseBlock b) {
+        if (p.y()<op.minY || p.y()>=op.maxY) return;
+        changes.put(p,b);
+        if (changes.size()>op.maxBlocks) throw new IllegalArgumentException("Path exceeds the block limit");
+    }
+    private boolean free(int x,int y,int z) {
+        return !changes.containsKey(BlockVector3.at(x,y,z)) && terrain.free(x,y,z);
+    }
+    private static String facing(double dx,double dz) {
+        return Math.abs(dx)>Math.abs(dz)?(dx>0?"east":"west"):(dz>0?"south":"north");
+    }
+    void generate(List<BlockVector3> marks,int width,String name,boolean decorated,Pattern override) {
+        plan(marks,width,name,decorated,override).forEach(op::put);
+    }
+    Map<BlockVector3,BaseBlock> plan(List<BlockVector3> marks,int width,String name,boolean decorated,Pattern override) {
+        changes.clear();
+        notices.clear();
+        style=STYLES.get(name);
+        if (style==null) throw new IllegalArgumentException("Unknown path style: "+name);
+        var points=marks.stream().map(p -> new PathMath.Point(p.x(),p.y(),p.z())).toList();
+        var router=new PathRouter(terrain,options,width);
+        var route=router.route(points);
+        notices.addAll(router.notices());
+        double half=width/2.0;
+        var line=PathMath.spline(route,options.curve());
+        PathProfile profile;
+        PathCrossings crossings;
+        try {
+            crossings=PathCrossings.plan(line,terrain,half,options.bridges());
+            line=crossings.line();
+            profile=new PathProfile(line,profileProbe(crossings));
+        } catch (PathProfile.Obstacle ex) {
+            if (!options.route() || options.curve()==PathMath.Curve.STRAIGHT) throw ex;
+            line=PathMath.spline(route,PathMath.Curve.STRAIGHT);
+            crossings=PathCrossings.plan(line,terrain,half,options.bridges());
+            line=crossings.line();
+            profile=new PathProfile(line,profileProbe(crossings));
+        }
+        profile.pinBridges(crossings.spans());
+        var field=PathMath.rasterLine(line,half+4,op.maxColumns);
+        var columns=new ArrayList<>(field.values());
+        columns.sort(Comparator.comparingDouble(PathMath.Column::station).thenComparingInt(PathMath.Column::x)
+                .thenComparingInt(PathMath.Column::z));
+        var surfaces=new LinkedHashMap<Long,Surface>();
+        for (var c:columns) {
+            var span=crossings.at(c.x(),c.z());
+            double wobble=options.edges() && style.layout==Layout.TRAIL
+                    ? (PathMath.noise(c.x(),c.z(),8,seed+7)-0.5)*1.8 : 0;
+            double edge=c.distance()-half-wobble;
+            if (span==null && edge>0.15) continue;
+            if (span==null && options.edges() && style.layout==Layout.TRAIL && edge> -0.5 &&
+                    PathMath.noise(c.x(),c.z(),2.3,seed+13)<0.38) continue;
+            var ground=terrain.at(c.x(),c.z(),c.y());
+            if (ground.kind()==PathRouter.Kind.BLOCKED) {
+                // Preserve obstacles at the verge. Never cut trees or structures to fill an edge.
+                if (c.distance()<Math.max(0.75,half-1.25))
+                    throw new IllegalArgumentException("Path center is obstructed at X "+c.x()+", Z "+c.z()
+                            +". Move the nearby point or reduce width.");
+                continue;
+            }
+            boolean bridge=span!=null;
+            // Small water patches are filled under the path. Preserve lava at
+            // the verge when the straight bridge footprint does not cover it.
+            if (!bridge && ground.kind()==PathRouter.Kind.LAVA) continue;
+            if (style.layout==Layout.STEPPING && !bridge && !ground.liquid() && Math.floor(c.station()/2)%2!=0) continue;
+            int level=PathTread.level(profile.height(c.station()),options.steps());
+            if (bridge) level=2*span.deckY();
+            else if (ground.kind()==PathRouter.Kind.WATER) level=Math.max(level,2*ground.y());
+            surfaces.put(PathMath.key(c.x(),c.z()),new Surface(c,ground,level,bridge?span.kind():null));
+        }
+        for (var surface:surfaces.values()) {
+            var c=surface.column();
+            var ground=surface.ground();
+            boolean bridge=surface.bridge();
+            int x=c.x(),z=c.z();
+            var dir=profile.tangent(c.station());
+            var piece=PathTread.choose(surface.level(),
+                    levelAt(surfaces,x+1,z),levelAt(surfaces,x-1,z),
+                    levelAt(surfaces,x,z+1),levelAt(surfaces,x,z-1),
+                    dir[0],dir[1],options.steps());
+            if (bridge) piece=new PathTread.Piece(Math.floorDiv(surface.level(),2),PathTread.Shape.FULL,0,0);
+            if (options.stagger() && !bridge && piece.shape()==PathTread.Shape.STAIR) {
+                Integer uphill=levelAt(surfaces,x+piece.dx(),z+piece.dz());
+                // Keep the inset within a half block of the upper landing.
+                if (uphill!=null && uphill==surface.level())
+                    piece=PathTread.inset(piece,x,z,c.side(),half,seed);
+            }
+            int y=piece.y();
+            if (!ground.liquid() && Math.abs(y-ground.y())>3)
+                throw new IllegalArgumentException("Terrain needs more than 3 blocks of grading. Add a waypoint or enable routing.");
+            if (!ground.liquid()) {
+                for (int h=ground.y()+1;h<y;h++) put(x,h,z,style.support);
+                for (int h=y+1;h<=ground.y()+2 && h<op.maxY;h++) {
+                    var existing=op.edit.getBlock(x,h,z);
+                    if (existing.isAir() || PathTerrain.soft(PathTerrain.id(existing)) ||
+                            (h<=ground.y() && PathTerrain.land(PathTerrain.id(existing)))) put(x,h,z,"air");
+                    else break;
+                }
+            }
+            String tread=surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone_bricks":material(c,half,bridge,border(surfaces,x,z));
+            if (tread.endsWith("_log")) {
+                tread+="[axis="+(Math.abs(dir[0])>Math.abs(dir[1])?"z":"x")+"]";
+            }
+            // Match partial blocks to the style's stair material. Lava crossings
+            // use solid nonflammable decking instead.
+            if (surface.bridgeKind()!=PathRouter.Kind.LAVA) {
+                if (piece.shape()==PathTread.Shape.SLAB) {
+                    tread=PathTread.slab(style.stairs)+"[type=bottom]";
+                } else if (piece.shape()==PathTread.Shape.STAIR) {
+                    tread=style.stairs+"[facing="+facing(piece.dx(),piece.dz())+"]";
+                }
+            }
+            var p=BlockVector3.at(x,y,z);
+            if (override!=null && c.distance()<half-0.75 && !bridge && piece.shape()==PathTread.Shape.FULL) put(p,override.applyBlock(p));
+            else put(x,y,z,tread);
+            if (ground.kind()==PathRouter.Kind.WATER && !bridge) {
+                boolean supported=false;
+                for (int h=y-1;h>=Math.max(op.minY,y-16);h--) {
+                    var existing=op.edit.getBlock(x,h,z);
+                    String id=PathTerrain.id(existing);
+                    if (!existing.isAir() && !id.equals("water")) { supported=true; break; }
+                    put(x,h,z,style.support);
+                }
+                if (!supported) throw new IllegalArgumentException("Water is too deep to fill near X "+x+", Z "+z
+                        +". Widen the crossing or use a manual bridge.");
+            }
+            if (bridge && ground.liquid()) {
+                put(x,y-1,z,surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone":style.support);
+                if ((int)Math.floor(c.station())%6==0 && Math.abs(c.side())<1.4) {
+                    for (int h=y-2;h>=Math.max(op.minY,y-16);h--) {
+                        var s=op.edit.getBlock(x,h,z);
+                        String id=PathTerrain.id(s);
+                        if (!s.isAir() && !id.equals("water") && !id.equals("lava")) break;
+                        put(x,h,z,surface.bridgeKind()==PathRouter.Kind.LAVA?"polished_blackstone":style.support);
+                    }
+                }
+            }
+        }
+        if (options.edges()) bridgeRails(line,surfaces,half);
+        if (decorated && (options.decoration()>0 || options.lights())) verges(profile,half);
+        return new LinkedHashMap<>(changes);
+    }
+
+    private PathRouter.Probe profileProbe(PathCrossings crossings) {
+        return (x,z,y) -> {
+            var cell=terrain.at(x,z,y);
+            if (cell.kind()==PathRouter.Kind.WATER && crossings.at(x,z)==null)
+                return new PathRouter.Cell(cell.y(),PathRouter.Kind.LAND);
+            return cell;
+        };
+    }
+
+    private static Integer levelAt(Map<Long,Surface> surfaces,int x,int z) {
+        var surface=surfaces.get(PathMath.key(x,z));
+        return surface==null?null:surface.level();
+    }
+
+    private static boolean border(Map<Long,Surface> surfaces,int x,int z) {
+        return !surfaces.containsKey(PathMath.key(x+1,z)) || !surfaces.containsKey(PathMath.key(x-1,z))
+                || !surfaces.containsKey(PathMath.key(x,z+1)) || !surfaces.containsKey(PathMath.key(x,z-1));
+    }
+
+    private String bridgeBase() {
+        return switch(style.base()) {
+            case "dirt_path","coarse_dirt","packed_mud" -> "oak_planks";
+            case "cobblestone","mossy_stone_bricks","stone_bricks","smooth_stone" -> "stone_bricks";
+            case "sandstone","red_sandstone" -> style.base();
+            default -> style.layout()==Layout.TRAIL ? style.support().endsWith("_log")
+                    ? "spruce_planks" : "stone_bricks" : style.base();
+        };
+    }
+    private String material(PathMath.Column c,double half,boolean bridge,boolean border) {
+        double side=Math.abs(c.side());
+        if (bridge) {
+            if (options.edges() && border && style.layout()!=Layout.TRAIL)
+                return style.layout()==Layout.BOARDWALK ? style.trim() : style.support();
+            return style.layout()==Layout.BOARDWALK && ((int)c.station()%5==0)?style.accent():bridgeBase();
+        }
+        if (options.edges() && style.layout()!=Layout.TRAIL && border) return style.trim();
+        if (style.layout()==Layout.FORMAL) {
+            if (side<0.7 && (int)Math.floor(c.station())%6==0) return style.accent();
+            return style.base();
+        }
+        if (style.layout()==Layout.BOARDWALK) {
+            if ((int)Math.floor(c.station())%6==0) return style.accent();
+            return style.base();
+        }
+        if (style.layout()==Layout.STEPPING) return side<1?style.base():style.accent();
+        double patch=PathMath.noise(c.x(),c.z(),3.6,seed+31);
+        if (options.edges() && border && patch<0.55) return style.trim();
+        return patch>0.72?style.accent():style.base();
+    }
+
+    private void bridgeRails(List<PathMath.Point> line,Map<Long,Surface> surfaces,double half) {
+        Map<Long,Integer> deck=new HashMap<>();
+        Map<Long,Integer> lava=new HashMap<>();
+        surfaces.forEach((key,s)-> {
+            if (s.bridge()) {
+                deck.put(key,Math.floorDiv(s.level(),2));
+                if (s.bridgeKind()==PathRouter.Kind.LAVA) lava.put(key,1);
+            }
+        });
+        if (deck.isEmpty()) return;
+        var rails=PathRails.trace(line,Math.max(0.5,half-0.55),deck);
+        var blocks=new HashSet<>(PathRails.blocks(rails));
+        blocks.removeIf(p -> !free(p.x(),p.y(),p.z()));
+        for (var p:blocks) {
+            String rail=lava.containsKey(PathMath.key(p.x(),p.z()))?"polished_blackstone_brick_wall"
+                    :PathRails.railMaterial(style.post());
+            put(p.x(),p.y(),p.z(),PathRails.state(rail,p,blocks));
+        }
+    }
+
+    private void verges(PathProfile profile,double half) {
+        int density=options.decoration();
+        double spacing=switch(density) { case 0 -> 16; case 1 -> 12; case 2 -> 8; default -> 5; };
+        for (double d=2;d<profile.length()-1;d+=spacing) {
+            var p=profile.point(d); var tangent=profile.tangent(d);
+            for (int side : new int[]{-1,1}) {
+                double roll=PathMath.hash((int)Math.round(p.x()),(int)Math.round(p.z()),seed+side*71);
+                if (style.layout==Layout.TRAIL && roll<0.28) continue;
+                double offset=half+1.2+(style.layout==Layout.TRAIL?roll:0);
+                int x=(int)Math.round(p.x()+tangent[1]*offset*side);
+                int z=(int)Math.round(p.z()-tangent[0]*offset*side);
+                var cell=terrain.at(x,z,p.y());
+                if (cell.kind()!=PathRouter.Kind.LAND) continue;
+                int y=cell.y()+1;
+                boolean lamp=options.lights() && (style.layout==Layout.FORMAL || style.layout==Layout.BOARDWALK
+                        ? ((int)Math.floor(d/spacing)%2==0) : roll>0.72);
+                if (lamp && free(x,y,z) && free(x,y+1,z) && free(x,y+2,z)) {
+                    put(x,y,z,style.trim); put(x,y+1,z,style.post); put(x,y+2,z,style.light);
+                }
+                // Place short runs of foliage, with flowers beside them.
+                if (density==0) continue;
+                int count=style.layout==Layout.FORMAL?3:2+(int)(roll*3);
+                for (int j=lamp?2:0;j<count+ (lamp?2:0);j++) {
+                    int bx=(int)Math.round(x+tangent[0]*j), bz=(int)Math.round(z+tangent[1]*j);
+                    var g=terrain.at(bx,bz,p.y());
+                    if (g.kind()!=PathRouter.Kind.LAND || Math.abs(g.y()-cell.y())>1 || !free(bx,g.y()+1,bz)) continue;
+                    if (style.shrub.equals("dead_bush") && !flowerGround("dead_bush",bx,g.y(),bz)) continue;
+                    if ((style.shrub.equals("crimson_roots") || style.shrub.equals("warped_roots"))
+                            && !flowerGround(style.shrub,bx,g.y(),bz)) continue;
+                    put(bx,g.y()+1,bz,leaf(style.shrub));
+                    if (density>=2) {
+                        int fx=(int)Math.round(bx+tangent[1]*side), fz=(int)Math.round(bz-tangent[0]*side);
+                        var f=terrain.at(fx,fz,p.y());
+                        if (f.kind()==PathRouter.Kind.LAND && free(fx,f.y()+1,fz) && flowerGround(style.flower,fx,f.y(),fz)) {
+                            put(fx,f.y()+1,fz,style.flower);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private String leaf(String name) { return name.endsWith("_leaves")?name+"[persistent=true]":name; }
+    private boolean flowerGround(String flower,int x,int y,int z) {
+        String ground=PathTerrain.id(op.edit.getBlock(x,y,z));
+        if (flower.equals("crimson_roots")) return ground.equals("crimson_nylium");
+        if (flower.equals("warped_roots")) return ground.equals("warped_nylium");
+        if (flower.equals("chorus_flower")) return ground.equals("end_stone");
+        if (flower.equals("chain") || flower.equals("magma_block") || flower.equals("blackstone")) return false;
+        if (flower.equals("amethyst_cluster")) return true;
+        if (flower.equals("dead_bush")) return Set.of("sand","red_sand","terracotta","red_terracotta").contains(ground);
+        return Set.of("grass_block","dirt","coarse_dirt","rooted_dirt","podzol","moss_block").contains(ground);
+    }
+}

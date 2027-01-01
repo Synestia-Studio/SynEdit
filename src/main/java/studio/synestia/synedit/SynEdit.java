@@ -7,16 +7,26 @@ import com.sk89q.worldedit.extension.input.ParserContext;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.block.BlockState;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -34,6 +44,15 @@ public final class SynEdit extends JavaPlugin implements Listener {
     private BiomeStudio biomes;
     private WorldEdit we;
     private File schematics;
+    private NamespacedKey pathWandKey;
+    private final Map<UUID,PathOptions> pathOptions = new HashMap<>();
+    private final Map<UUID,Integer> handles = new HashMap<>();
+    private record Drag(int index,Preview previous) {}
+    private final Map<UUID,Drag> drags = new HashMap<>();
+    private final Map<UUID, Preview> previews = new HashMap<>();
+    private final Map<UUID, UUID> previewRequests = new HashMap<>();
+    private record Preview(UUID world, String style, int width, long seed, boolean decorated,
+                           Map<BlockVector3,BaseBlock> blocks, Map<BlockVector3,BlockState> original) {}
     private record Tool(String kind, int radius, double chance, String pattern, String file) {}
     // A holder is used to identify menus without relying on inventory titles.
     private static final class Holder implements InventoryHolder {
@@ -43,6 +62,7 @@ public final class SynEdit extends JavaPlugin implements Listener {
     }
     @Override public void onEnable() {
         saveDefaultConfig();
+        pathWandKey=new NamespacedKey(this,"path_wand");
         schematics = new File(getDataFolder(), "schematics");
         if (!schematics.mkdirs() && !schematics.isDirectory()) throw new IllegalStateException("Cannot create schematics directory");
         we = WorldEdit.getInstance();
@@ -51,17 +71,26 @@ public final class SynEdit extends JavaPlugin implements Listener {
         biomes = new BiomeStudio(this);
         Bukkit.getPluginManager().registerEvents(biomes, this);
         Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getScheduler().runTaskTimer(this,this::drawRoutes,5L,5L);
     }
     @Override public void onDisable() {
         if (patterns != null) patterns.unregister();
-        tools.clear(); points.clear();
+        for (var p : Bukkit.getOnlinePlayers()) clearPreview(p);
+        previewRequests.clear();
+        tools.clear(); points.clear(); pathOptions.clear(); handles.clear(); drags.clear();
     }
     void msg(Player p, String s) { p.sendMessage("§8[§bSynEdit§8] §r" + s); }
     private void guide(Player p) {
         msg(p, "§b/se gui §7• Guide | §b/se point §7• Mark targeted block | §b/se clear");
         msg(p, "§b/se roof <gable|hip|flat> <pitch> <pattern> §7• Selection");
-        msg(p, "§b/se path <width> <pattern> §7• Mark 2+ points first");
-        msg(p, "§b/se road <width> <pattern> §7• Terrain path | §b/se bridge <width> <pattern>");
+        msg(p, "§b/se pathstyle <style> <width> [seed] [decorated|plain] §7• Build a marked route");
+        msg(p, "§b/se preview <style> <width> [seed] [decorated|plain] §7• Preview before building");
+        msg(p, "§b/se review | build | cancel | points §7• Preview and route controls");
+        msg(p, "§b/se point move|remove <number> §7• Edit a marked point");
+        msg(p, "§b/se wand §7• Get a path wand. Right-click to mark, left-click to remove the last point, sneak-right-click for styles.");
+        msg(p, "§b/se settings §7• Path controls | §b/se option <name> <value> §7• Set a path option");
+        msg(p, "§b/se path <width> <pattern> §7• Natural path with custom paving");
+        msg(p, "§b/se road <width> <pattern> §7• Terrain path | §b/se bridge <width> <pattern> [rail_block]");
         msg(p, "§b/se extrude §7• Sweep first XY clipboard slice along points");
         msg(p, "§b/se scatter <schematic> <spacing> [seed] §7• Selection");
         msg(p, "§b/se tree <schematic> §7• Arm tree tool | §b/se detail <radius> <chance> <pattern>");
@@ -74,6 +103,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
         msg(p, "#sestripe[A][B][size] • X stripes");
         msg(p, "#segrid[A][B][size] • X/Z grid lines over B");
         msg(p, "#sebrick[mortar][brick][size] • X/Y brick courses");
+        msg(p, "#sefloorbrick[mortar][brick][size] • X/Z paving courses");
+        msg(p, "#seherringbone[light][dark][size] • X/Z herringbone");
         msg(p, "#sediagonal[A][B][size] • Diagonal bands | #sedots[A][B][size] • Dots");
         msg(p, "#sezigzag[A][B][size] • Zigzag bands");
     }
@@ -81,6 +112,81 @@ public final class SynEdit extends JavaPlugin implements Listener {
         UUID id = p.getUniqueId(), world = p.getWorld().getUID();
         if (!world.equals(pointWorlds.put(id, world))) points.remove(id);
         return points.computeIfAbsent(id, k -> new ArrayList<>());
+    }
+    private void mark(Player p,org.bukkit.block.Block b) {
+        var list=marks(p);
+        if (list.size()>=128) throw new IllegalArgumentException("Maximum 128 points");
+        list.add(BlockVector3.at(b.getX(),b.getY(),b.getZ()));
+        clearPreview(p);
+        handles.remove(p.getUniqueId());
+        p.spawnParticle(Particle.END_ROD,b.getLocation().add(0.5,1.15,0.5),12,0.15,0.15,0.15,0);
+        msg(p,"Point "+list.size()+" added.");
+    }
+    private void giveWand(Player p) {
+        if (!p.hasPermission("synedit.edit")) throw new IllegalArgumentException("No permission");
+        var wand=new ItemStack(Material.SPYGLASS);
+        var meta=wand.getItemMeta();
+        meta.setDisplayName("§bSynEdit Path Wand");
+        meta.setLore(List.of("§7Right-click ground to mark a point","§7Hold right-click on a point to drag it",
+                "§7Release to place it","§7Sneak-right-click for path styles"));
+        meta.getPersistentDataContainer().set(pathWandKey,PersistentDataType.BYTE,(byte)1);
+        wand.setItemMeta(meta);
+        if (!p.getInventory().addItem(wand).isEmpty()) throw new IllegalArgumentException("Inventory is full");
+        msg(p,"Path wand added to your inventory.");
+    }
+    private PathOptions options(Player p) {
+        return pathOptions.getOrDefault(p.getUniqueId(),PathOptions.defaults());
+    }
+    private void option(Player p,String key,String value) {
+        if (!p.hasPermission("synedit.edit")) throw new IllegalArgumentException("No permission");
+        var next=options(p).change(key.toLowerCase(Locale.ROOT),value);
+        pathOptions.put(p.getUniqueId(),next);
+        var old=previews.get(p.getUniqueId());
+        if (old!=null) preview(p,path(p),old.style,old.width,old.seed,old.decorated);
+        msg(p,"Path option updated: "+key+" = "+value);
+    }
+    private int nearest(List<BlockVector3> list,org.bukkit.block.Block b) {
+        if (b==null) return -1;
+        int best=-1; double distance=16;
+        for (int i=0;i<list.size();i++) {
+            var v=list.get(i);
+            double d=Math.pow(v.x()-b.getX(),2)+Math.pow(v.y()-b.getY(),2)+Math.pow(v.z()-b.getZ(),2);
+            if (d<distance) { distance=d; best=i; }
+        }
+        return best;
+    }
+    private void drawRoutes() {
+        for (var p:Bukkit.getOnlinePlayers()) {
+            var item=p.getInventory().getItemInMainHand();
+            if (!item.hasItemMeta() || !item.getItemMeta().getPersistentDataContainer().has(pathWandKey,PersistentDataType.BYTE)) continue;
+            var list=marks(p);
+            if (list.isEmpty()) continue;
+            Integer selected=handles.get(p.getUniqueId());
+            var target=selected==null?null:p.getTargetBlockExact(64);
+            var points=new ArrayList<PathMath.Point>();
+            for (int i=0;i<list.size();i++) {
+                var v=list.get(i);
+                boolean moving=selected!=null && selected==i && target!=null;
+                var q=moving?BlockVector3.at(target.getX(),target.getY(),target.getZ()):v;
+                points.add(new PathMath.Point(q.x(),q.y()+1.15,q.z()));
+                if (p.getLocation().distanceSquared(location(p,q))<4096)
+                    p.spawnParticle(Particle.END_ROD,location(p,q).add(0.5,1.15,0.5),moving?5:2,0.08,0.08,0.08,0);
+            }
+            int budget=240;
+            for (int i=0;i<points.size()-1 && budget>0;i++) {
+                var a=points.get(Math.max(0,i-1)); var b=points.get(i);
+                var c=points.get(i+1); var d=points.get(Math.min(points.size()-1,i+2));
+                int steps=Math.min(48,Math.max(1,(int)Math.hypot(c.x()-b.x(),c.z()-b.z())));
+                for (int j=0;j<steps && budget>0;j++,budget--) {
+                    double t=(double)j/steps;
+                    var curve=options(p).curve();
+                    var loc=new Location(p.getWorld(),PathMath.shaped(a.x(),b.x(),c.x(),d.x(),t,curve)+0.5,
+                            PathMath.shaped(a.y(),b.y(),c.y(),d.y(),t,curve),
+                            PathMath.shaped(a.z(),b.z(),c.z(),d.z(),t,curve)+0.5);
+                    if (p.getLocation().distanceSquared(loc)<4096) p.spawnParticle(Particle.END_ROD,loc,1,0,0,0,0);
+                }
+            }
+        }
     }
     private File schematic(String name) {
         if (!name.matches("[A-Za-z0-9_-]+\\.(schem|schematic)")) throw new IllegalArgumentException("Use a .schem or .schematic filename without spaces");
@@ -150,6 +256,100 @@ public final class SynEdit extends JavaPlugin implements Listener {
         var actor = BukkitAdapter.adapt(p);
         return we.getSessionManager().get(actor).getSelection(BukkitAdapter.adapt(p.getWorld())).clone();
     }
+
+    private Location location(Player p, BlockVector3 v) {
+        return new Location(p.getWorld(),v.x(),v.y(),v.z());
+    }
+
+    private void clearPreview(Player p) {
+        previewRequests.remove(p.getUniqueId());
+        var old=previews.remove(p.getUniqueId());
+        if (old==null || !old.world.equals(p.getWorld().getUID())) return;
+        for (var v:old.blocks.keySet()) {
+            var loc=location(p,v);
+            p.sendBlockChange(loc,loc.getBlock().getBlockData());
+        }
+    }
+
+    private void preview(Player p,List<BlockVector3> pts,String style,int width,long seed,boolean decorated) {
+        if (!p.hasPermission("synedit.edit")) throw new IllegalArgumentException("No permission");
+        UUID id=p.getUniqueId();
+        if (!busy.add(id)) { msg(p,"An edit is already running."); return; }
+        clearPreview(p);
+        UUID request=UUID.randomUUID(), worldId=p.getWorld().getUID();
+        previewRequests.put(id,request);
+        var actor=BukkitAdapter.adapt(p);
+        var world=BukkitAdapter.adapt(p.getWorld());
+        int min=p.getWorld().getMinHeight(), max=p.getWorld().getMaxHeight();
+        int limit=Math.max(1,Math.min(getConfig().getInt("max-blocks",500000),
+                getConfig().getInt("max-preview-blocks",12000)));
+        int columns=Math.max(1,getConfig().getInt("max-columns",100000));
+        var settings=options(p);
+        msg(p,"Preparing preview...");
+        Bukkit.getScheduler().runTaskAsynchronously(this,() -> {
+            Map<BlockVector3,BaseBlock> plan=null;
+            Map<BlockVector3,BlockState> original=new HashMap<>();
+            String error=null;
+            List<String> notices=List.of();
+            try (var edit=we.newEditSessionBuilder().world(world).actor(actor).build()) {
+                var op=new Operations(edit,min,max,limit,columns);
+                var designer=new NaturalPaths(op,seed,settings);
+                plan=designer.plan(pts,width,style,decorated,null);
+                notices=designer.notices();
+                for (var v:plan.keySet()) original.put(v,edit.getBlock(v));
+            } catch (Exception ex) { error=ex.getMessage()==null ? ex.toString() : ex.getMessage(); }
+            finally { busy.remove(id); }
+            var result=plan; var failure=error; var routeNotices=notices;
+            if (!isEnabled()) return;
+            Bukkit.getScheduler().runTask(this,() -> {
+                if (!request.equals(previewRequests.get(id))) return;
+                previewRequests.remove(id);
+                if (!p.isOnline() || !worldId.equals(p.getWorld().getUID())) return;
+                if (failure!=null) { msg(p,"Preview failed: "+failure); return; }
+                routeNotices.forEach(n -> msg(p,n));
+                if (result.isEmpty()) { msg(p,"No suitable terrain found."); return; }
+                var preview=new Preview(worldId,style,width,seed,decorated,result,original);
+                previews.put(id,preview);
+                result.forEach((v,b) -> p.sendBlockChange(location(p,v),BukkitAdapter.adapt(b.toImmutableState())));
+                msg(p,"Preview shown to you only. Use /se review, /se build or /se cancel.");
+            });
+        });
+    }
+
+    private void buildPreview(Player p) {
+        var preview=previews.get(p.getUniqueId());
+        if (preview==null) throw new IllegalArgumentException("No active preview");
+        if (!preview.world.equals(p.getWorld().getUID())) { clearPreview(p); throw new IllegalArgumentException("World changed"); }
+        if (busy.contains(p.getUniqueId())) throw new IllegalArgumentException("An edit is already running");
+        clearPreview(p);
+        run(p,(op,c) -> {
+            for (var entry:preview.original.entrySet())
+                if (!op.edit.getBlock(entry.getKey()).equals(entry.getValue()))
+                    throw new IllegalArgumentException("Terrain changed. Make a new preview.");
+            preview.blocks.forEach(op::put);
+        });
+    }
+
+    @EventHandler public void quit(PlayerQuitEvent e) {
+        var p=e.getPlayer(); clearPreview(p); handles.remove(p.getUniqueId()); drags.remove(p.getUniqueId()); pathOptions.remove(p.getUniqueId());
+        points.remove(p.getUniqueId()); pointWorlds.remove(p.getUniqueId());
+    }
+    @EventHandler public void changedWorld(PlayerChangedWorldEvent e) {
+        clearPreview(e.getPlayer()); handles.remove(e.getPlayer().getUniqueId()); drags.remove(e.getPlayer().getUniqueId());
+    }
+    @EventHandler public void stopDragging(PlayerStopUsingItemEvent e) {
+        var p=e.getPlayer(); var drag=drags.remove(p.getUniqueId());
+        if (drag==null) return;
+        handles.remove(p.getUniqueId());
+        var target=p.getTargetBlockExact(64); var list=marks(p);
+        if (target==null || drag.index>=list.size()) return;
+        list.set(drag.index,BlockVector3.at(target.getX(),target.getY(),target.getZ()));
+        clearPreview(p); msg(p,"Curve point moved.");
+        if (drag.previous!=null && list.size()>=2) {
+            var old=drag.previous;
+            preview(p,List.copyOf(list),old.style,old.width,old.seed,old.decorated);
+        }
+    }
     private List<BlockVector3> path(Player p) {
         var result = List.copyOf(marks(p));
         if (result.size() < 2) throw new IllegalArgumentException("Mark at least two points with /se point");
@@ -158,8 +358,10 @@ public final class SynEdit extends JavaPlugin implements Listener {
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player) || !sender.hasPermission("synedit.use")) return List.of();
         List<String> options = args.length == 1
-                ? List.of("gui","help","patterns","biome","point","clear","roof","path","road","bridge",
+                ? List.of("gui","help","patterns","biome","wand","point","clear","roof","path","pathstyle","preview","review","settings","option","build","cancel","points","road","bridge",
                           "extrude","scatter","tree","detail","off","menu")
+                : args.length == 2 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? new ArrayList<>(NaturalPaths.STYLES.keySet())
+                : args.length == 5 && List.of("pathstyle","preview").contains(args[0].toLowerCase(Locale.ROOT)) ? List.of("decorated","plain")
                 : args.length > 1 && args[0].equalsIgnoreCase("biome") && sender.hasPermission("synedit.edit")
                     ? biomes.suggestions(args) : List.of();
         String prefix = args.length == 0 ? "" : args[args.length-1].toLowerCase(Locale.ROOT);
@@ -171,28 +373,82 @@ public final class SynEdit extends JavaPlugin implements Listener {
             if (a.length == 0 || a[0].equalsIgnoreCase("gui")) { menu(p, "home", 0); return true; }
             switch (a[0].toLowerCase(Locale.ROOT)) {
                 case "help" -> guide(p);
+                case "wand" -> giveWand(p);
+                case "settings" -> menu(p,"settings",0);
+                case "option" -> {
+                    if (a.length!=3) throw new IllegalArgumentException("/se option <curve|route|bridges|trees|edges|lights|decoration|steps|stagger> <value>");
+                    option(p,a[1],a[2].toLowerCase(Locale.ROOT));
+                }
                 case "patterns" -> menu(p, "gallery", 0);
                 case "biome" -> biomes.command(p, a);
                 case "point" -> {
+                    if (a.length>1) {
+                        if (!p.hasPermission("synedit.edit")) throw new IllegalArgumentException("No permission");
+                        if (a.length!=3) throw new IllegalArgumentException("/se point <move|remove> <number>");
+                        var list=marks(p); int n=number(a[2],1,list.size())-1;
+                        if (a[1].equalsIgnoreCase("remove")) list.remove(n);
+                        else if (a[1].equalsIgnoreCase("move")) {
+                            var b=p.getTargetBlockExact(128);
+                            if (b==null) throw new IllegalArgumentException("Look at a block");
+                            list.set(n,BlockVector3.at(b.getX(),b.getY(),b.getZ()));
+                        } else throw new IllegalArgumentException("Choose move or remove");
+                        clearPreview(p); handles.remove(p.getUniqueId()); msg(p,"Route point updated."); break;
+                    }
                     var block = p.getTargetBlockExact(128);
                     if (block == null) throw new IllegalArgumentException("Look at a block within 128 blocks");
-                    var list = marks(p);
-                    if (list.size() >= 128) throw new IllegalArgumentException("Maximum 128 points");
-                    list.add(BlockVector3.at(block.getX(), block.getY(), block.getZ()));
-                    msg(p, "Point " + list.size() + " added.");
+                    mark(p,block);
                 }
-                case "clear" -> { marks(p).clear(); msg(p, "Points cleared."); }
+                case "points" -> {
+                    var list=marks(p);
+                    for (int i=0;i<list.size();i++) msg(p,(i+1)+": "+list.get(i));
+                    if (list.isEmpty()) msg(p,"No route points.");
+                }
+                case "clear" -> { marks(p).clear(); handles.remove(p.getUniqueId()); clearPreview(p); msg(p, "Points cleared."); }
                 case "off" -> { tools.remove(p.getUniqueId()); msg(p, "Tool disabled."); }
                 case "roof" -> {
                     if (a.length != 4) throw new IllegalArgumentException("/se roof <gable|hip|flat> <pitch 0–3> <pattern>");
                     var r = selection(p); String style = a[1]; double pitch = decimal(a[2], 0, 3); String mat = a[3];
                     run(p, (op,c) -> op.roof(r, style, pitch, pattern(mat,c)));
                 }
+                case "preview", "pathstyle" -> {
+                    if (a.length < 3 || a.length > 5)
+                        throw new IllegalArgumentException("/se " + a[0] + " <style> <width> [seed] [decorated|plain]");
+                    var pts = path(p);
+                    String style = a[1].toLowerCase(Locale.ROOT);
+                    if (!NaturalPaths.STYLES.containsKey(style))
+                        throw new IllegalArgumentException("Styles: " + String.join(", ", NaturalPaths.STYLES.keySet()));
+                    int width = number(a[2], 2, 32);
+                    long seed = a.length >= 4 ? Long.parseLong(a[3]) : 0L;
+                    String mode = a.length == 5 ? a[4].toLowerCase(Locale.ROOT) : "decorated";
+                    if (!List.of("decorated", "plain").contains(mode))
+                        throw new IllegalArgumentException("Choose decorated or plain");
+                    if (a[0].equalsIgnoreCase("preview")) preview(p,pts,style,width,seed,mode.equals("decorated"));
+                    else {
+                        clearPreview(p);
+                        var settings=options(p);
+                        run(p, (op,c) -> new NaturalPaths(op,seed,settings).generate(pts,width,style,mode.equals("decorated"),null));
+                    }
+                }
+                case "build" -> buildPreview(p);
+                case "cancel" -> { clearPreview(p); msg(p,"Preview cleared."); }
+                case "review" -> {
+                    if (!previews.containsKey(p.getUniqueId())) throw new IllegalArgumentException("No active preview");
+                    menu(p,"review",0);
+                }
                 case "path", "road", "bridge" -> {
-                    if (a.length != 3) throw new IllegalArgumentException("/se " + a[0] + " <width> <pattern>");
-                    var pts = path(p); int width = number(a[1], 1, 32); String mat = a[2];
                     String mode = a[0].toLowerCase(Locale.ROOT);
-                    run(p, (op,c) -> op.road(pts, width, pattern(mat,c), mode));
+                    if (a.length!=3 && !(mode.equals("bridge") && a.length==4))
+                        throw new IllegalArgumentException("/se " + a[0] + " <width> <pattern>"
+                                +(mode.equals("bridge")?" [rail_block]":""));
+                    var pts = path(p); int width = number(a[1], 1, 32); String mat = a[2];
+                    String rail=mode.equals("bridge")?ManualBridge.validateRail(a.length==4?a[3]:"oak_fence"):null;
+                    clearPreview(p);
+                    var settings=options(p);
+                    run(p, (op,c) -> {
+                        if (mode.equals("path")) new NaturalPaths(op,0,settings).generate(pts,width,"natural",true,pattern(mat,c));
+                        else if (mode.equals("bridge")) ManualBridge.build(op,pts,width,pattern(mat,c),rail);
+                        else op.road(pts, width, pattern(mat,c), mode);
+                    });
                 }
                 case "extrude" -> {
                     var pts = path(p);
@@ -230,7 +486,49 @@ public final class SynEdit extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void interact(PlayerInteractEvent e) {
-        var p = e.getPlayer(); var tool = tools.get(p.getUniqueId());
+        var p = e.getPlayer();
+        var item=p.getInventory().getItemInMainHand();
+        if (e.getHand()==org.bukkit.inventory.EquipmentSlot.HAND && item.hasItemMeta()
+                && item.getItemMeta().getPersistentDataContainer().has(pathWandKey,PersistentDataType.BYTE)
+                && p.hasPermission("synedit.edit")) {
+            if (e.getAction()!=Action.RIGHT_CLICK_BLOCK && e.getAction()!=Action.RIGHT_CLICK_AIR
+                    && e.getAction()!=Action.LEFT_CLICK_BLOCK && e.getAction()!=Action.LEFT_CLICK_AIR) return;
+            if (!p.isSneaking() && e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getClickedBlock()!=null
+                    && item.getType()==Material.SPYGLASS && !handles.containsKey(p.getUniqueId())) {
+                int n=nearest(marks(p),e.getClickedBlock());
+                if (n>=0) {
+                    var old=previews.get(p.getUniqueId());
+                    drags.put(p.getUniqueId(),new Drag(n,old));
+                    handles.put(p.getUniqueId(),n);
+                    clearPreview(p);
+                    e.setUseInteractedBlock(Event.Result.DENY);
+                    e.setUseItemInHand(Event.Result.ALLOW);
+                    p.startUsingItem(org.bukkit.inventory.EquipmentSlot.HAND);
+                    return;
+                }
+            }
+            e.setCancelled(true);
+            try {
+                if (e.getAction()==Action.LEFT_CLICK_BLOCK || e.getAction()==Action.LEFT_CLICK_AIR) {
+                    var list=marks(p);
+                    if (handles.remove(p.getUniqueId())!=null) { msg(p,"Point move cancelled."); return; }
+                    var target=e.getClickedBlock()!=null?e.getClickedBlock():p.getTargetBlockExact(64);
+                    int n=nearest(list,target);
+                    if (n>=0) { handles.put(p.getUniqueId(),n); msg(p,"Point "+(n+1)+" selected. Aim and right-click to place it."); }
+                    else if (!list.isEmpty()) { list.removeLast(); clearPreview(p); msg(p,"Last point removed."); }
+                } else if (handles.containsKey(p.getUniqueId())) {
+                    var target=e.getClickedBlock()!=null?e.getClickedBlock():p.getTargetBlockExact(64);
+                    var list=marks(p); int n=handles.get(p.getUniqueId());
+                    if (target!=null && n<list.size()) {
+                        list.set(n,BlockVector3.at(target.getX(),target.getY(),target.getZ()));
+                        handles.remove(p.getUniqueId()); clearPreview(p); msg(p,"Point moved.");
+                    }
+                } else if (p.isSneaking()) menu(p,"path",0);
+                else if (e.getClickedBlock()!=null) mark(p,e.getClickedBlock());
+            } catch (IllegalArgumentException ex) { msg(p,"§c"+ex.getMessage()); }
+            return;
+        }
+        var tool = tools.get(p.getUniqueId());
         if (tool == null || !p.hasPermission("synedit.edit") || e.getAction() != Action.RIGHT_CLICK_BLOCK ||
                 e.getClickedBlock() == null || e.getHand() != org.bukkit.inventory.EquipmentSlot.HAND ||
                 p.getInventory().getItemInMainHand().getType() != Material.BLAZE_ROD) return;
@@ -273,6 +571,9 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 icon(inv, 25, Material.PAINTING, "Patterns", "Show FAWE pattern examples.");
                 icon(inv, 26, Material.SHEARS, "Extrude now", "Use the copied XY cross-section.");
                 icon(inv, 29, Material.GRASS_BLOCK, "Biome studio", "Create and paint biome profiles.");
+                icon(inv, 30, Material.SPYGLASS, "Review path", "Adjust, build or cancel your preview.");
+                icon(inv, 31, Material.STICK, "Path wand", "Right-click ground to mark the route.");
+                icon(inv, 32, Material.COMPARATOR, "Path settings", "Curve, terrain and decoration controls.");
             }
             case "gallery" -> {
                 for (int i = 0; i < Motifs.NAMES.size(); i++) {
@@ -287,7 +588,40 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 icon(inv, 14, Material.SMOOTH_STONE, "Flat", "Selected footprint.");
                 icon(inv, 22, Material.BOOK, "Custom options", "/se roof <style> <pitch> <pattern>");
             }
-            case "path", "road", "bridge", "detail" -> {
+            case "path" -> {
+                var styles=List.copyOf(NaturalPaths.STYLES.keySet());
+                for (int i=0;i<styles.size();i++) {
+                    var mat=Material.matchMaterial(NaturalPaths.STYLES.get(styles.get(i)).base());
+                    icon(inv,i,mat==null?Material.STONE:mat,styles.get(i),"Preview this design.");
+                }
+                icon(inv,45,Material.COMPARATOR,"Path settings","Curve and terrain controls.");
+            }
+            case "settings" -> {
+                var o=options(p);
+                icon(inv,10,Material.LEAD,"Curve",o.curve().name(),"Click to cycle.");
+                icon(inv,12,Material.COMPASS,"Terrain routing",o.route()?"On":"Off");
+                icon(inv,14,Material.OAK_LOG,"Automatic bridges",o.bridges()?"On":"Off");
+                icon(inv,16,Material.OAK_SAPLING,"Obstacle clearance",o.trees()?"On":"Off");
+                icon(inv,20,Material.STONE_BRICKS,"Edges and borders",o.edges()?"On":"Off");
+                icon(inv,22,Material.LANTERN,"Lights",o.lights()?"On":"Off");
+                icon(inv,24,Material.PEONY,"Decoration density","Level "+o.decoration(),"Click to cycle 0–3.");
+                icon(inv,26,Material.STONE_BRICK_STAIRS,"Slope stairs and slabs",o.steps()?"On":"Off");
+                icon(inv,28,Material.STONE_BRICK_SLAB,"Staggered slab insets",o.stagger()?"On":"Off","Inset portions of land stairs.");
+            }
+            case "review" -> {
+                var preview=previews.get(p.getUniqueId());
+                if (preview==null) { icon(inv,22,Material.BARRIER,"No preview"); break; }
+                icon(inv,10,Material.LIME_CONCRETE,"Build path","Apply the previewed blocks.");
+                icon(inv,12,Material.SPYGLASS,"View preview","Close this menu.");
+                icon(inv,14,Material.RED_CONCRETE,"Cancel preview","Restore the real blocks.");
+                icon(inv,20,Material.MAP,"Width - 1","Current: "+preview.width);
+                icon(inv,21,Material.PAPER,"Width + 1","Current: "+preview.width);
+                icon(inv,23,Material.SUNFLOWER,"Shuffle","Change the seed and preview again.");
+                icon(inv,24,Material.OAK_LEAVES,"Decoration","Current: "+(preview.decorated?"on":"off"));
+                icon(inv,31,Material.GRAVEL,"Change style","Current: "+preview.style);
+                icon(inv,32,Material.COMPARATOR,"Path settings","Adjust curve and terrain options.");
+            }
+            case "road", "bridge", "detail" -> {
                 for (int i = 0; i < MATERIALS.length; i++) {
                     var mat = Material.matchMaterial(MATERIALS[i]);
                     icon(inv, 10 + i, mat == null ? Material.STONE : mat, MATERIALS[i],
@@ -329,7 +663,8 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 if (dest != null) { menu(p, dest, 0); return; }
                 String cmd = switch (slot) {
                     case 11, 26 -> "extrude"; case 22 -> "point"; case 23 -> "clear";
-                    case 24 -> "help"; case 25 -> "patterns"; case 29 -> "biome"; default -> null;
+                    case 24 -> "help"; case 25 -> "patterns"; case 29 -> "biome";
+                    case 30 -> "review"; case 31 -> "wand"; case 32 -> "settings"; default -> null;
                 };
                 if (cmd != null) { p.closeInventory(); Bukkit.dispatchCommand(p, "synedit " + cmd); }
                 return;
@@ -360,6 +695,52 @@ public final class SynEdit extends JavaPlugin implements Listener {
                 String style = switch (slot) { case 10 -> "gable"; case 12 -> "hip"; case 14 -> "flat"; default -> null; };
                 if (style != null) { p.closeInventory(); Bukkit.dispatchCommand(p, "synedit roof " + style + " 1 stone_bricks"); }
                 else if (slot == 22) { p.closeInventory(); guide(p); }
+                return;
+            }
+            if (page.equals("path")) {
+                var styles=List.copyOf(NaturalPaths.STYLES.keySet());
+                if (slot<styles.size()) {
+                    p.closeInventory();
+                    var old=previews.get(p.getUniqueId());
+                    String args=old==null?" 5":" "+old.width+" "+old.seed+" "+(old.decorated?"decorated":"plain");
+                    Bukkit.dispatchCommand(p,"synedit preview "+styles.get(slot)+args);
+                } else if (slot==45) menu(p,"settings",0);
+                return;
+            }
+            if (page.equals("settings")) {
+                var o=options(p);
+                String key=switch(slot) {
+                    case 10 -> "curve"; case 12 -> "route"; case 14 -> "bridges"; case 16 -> "trees";
+                    case 20 -> "edges"; case 22 -> "lights"; case 24 -> "decoration"; case 26 -> "steps"; case 28 -> "stagger"; default -> null;
+                };
+                if (key==null) return;
+                String value=switch(slot) {
+                    case 10 -> PathMath.Curve.values()[(o.curve().ordinal()+1)%PathMath.Curve.values().length].name().toLowerCase(Locale.ROOT);
+                    case 12 -> o.route()?"off":"on"; case 14 -> o.bridges()?"off":"on";
+                    case 16 -> o.trees()?"off":"on"; case 20 -> o.edges()?"off":"on";
+                    case 22 -> o.lights()?"off":"on"; case 24 -> Integer.toString((o.decoration()+1)%4);
+                    case 26 -> o.steps()?"off":"on"; default -> o.stagger()?"off":"on";
+                };
+                p.closeInventory();
+                try { option(p,key,value); if (!previews.containsKey(p.getUniqueId()) && !busy.contains(p.getUniqueId())) menu(p,"settings",0); }
+                catch (IllegalArgumentException ex) { msg(p,"§c"+ex.getMessage()); }
+                return;
+            }
+            if (page.equals("review")) {
+                var v=previews.get(p.getUniqueId());
+                if (v==null) { p.closeInventory(); return; }
+                if (slot==10 || slot==14) {
+                    p.closeInventory(); Bukkit.dispatchCommand(p,slot==10?"synedit build":"synedit cancel");
+                } else if (slot==12) p.closeInventory();
+                else if (slot==31) menu(p,"path",0);
+                else if (slot==32) menu(p,"settings",0);
+                else if (slot==20 || slot==21 || slot==23 || slot==24) {
+                    int width=Math.max(2,Math.min(32,v.width+(slot==20?-1:slot==21?1:0)));
+                    long seed=slot==23?v.seed+1:v.seed;
+                    boolean decorated=slot==24?!v.decorated:v.decorated;
+                    p.closeInventory();
+                    Bukkit.dispatchCommand(p,"synedit preview "+v.style+" "+width+" "+seed+" "+(decorated?"decorated":"plain"));
+                }
                 return;
             }
             if (slot >= 10 && slot < 10 + MATERIALS.length) {
